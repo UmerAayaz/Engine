@@ -106,7 +106,7 @@ export function FormModal({ title, fields, initial, onClose, onSave }: {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     useEffect(() => { 
-        form.setFieldsValue(initial); }, [form, initial]);
+        form.setFieldsValue(initial as any); }, [form, initial]);
     async function submit(values: Values) {
         setBusy(true);
         setError('');
