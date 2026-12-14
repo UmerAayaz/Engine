@@ -709,3 +709,118 @@ export default function CalendarsPage({
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+import { endpoints } from '../../api/endpoints';
+import { request } from '../../api/httpClient';
+import type { Row, Values } from '../../api/httpClient';
+
+// ============================================
+// ERROR HANDLING
+// ============================================
+
+export function apiErrorText(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return 'Unexpected error.';
+}
+
+// ============================================
+// CALENDARS
+// ============================================
+
+// GET ALL CALENDARS
+export async function getCalendars(): Promise<Row[]> {
+  return request<Row[]>(
+    'GET',
+    endpoints.calendars.list
+  );
+}
+
+// GET CALENDAR BY ID
+export async function getCalendar(id: number): Promise<Row> {
+  return request<Row>(
+    'GET',
+    endpoints.calendars.detail,
+    { id }
+  );
+}
+
+// SAVE / UPDATE CALENDAR
+export async function saveBusinessCalendar(
+  data: Values
+): Promise<unknown> {
+  return request<unknown>(
+    'POST',
+    endpoints.calendars.save,
+    data
+  );
+}
+
+// DELETE CALENDAR
+export async function removeBusinessCalendar(
+  id: number,
+  userId: number
+): Promise<unknown> {
+  return request<unknown>(
+    'POST',
+    endpoints.calendars.remove,
+    {
+      id,
+      userId,
+    }
+  );
+}
+
+// ============================================
+// HOLIDAYS
+// ============================================
+
+// GET ALL HOLIDAYS
+export async function getHolidays(): Promise<Row[]> {
+  return request<Row[]>(
+    'GET',
+    endpoints.calendars.holidays
+  );
+}
+
+// SAVE / UPDATE HOLIDAY
+export async function saveHoliday(
+  data: Values
+): Promise<unknown> {
+  return request<unknown>(
+    'POST',
+    endpoints.calendars.saveHoliday,
+    data
+  );
+}
+
+// DELETE HOLIDAY
+export async function removeHoliday(
+  id: number,
+  calendarId: number
+): Promise<unknown> {
+  return request<unknown>(
+    'POST',
+    endpoints.calendars.removeHoliday,
+    {
+      id,
+      calendarId,
+    }
+  );
+}
+
