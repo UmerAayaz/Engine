@@ -824,3 +824,94 @@ export async function removeHoliday(
   );
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+api/httpClient.ts
+export async function request<T>(...): Promise<T> {
+  // ... validation ...
+  
+  try {
+    const response = await client.request<ApiResponse<T>>({ ... });
+    
+    if (!response.data || typeof response.data.isSuccess !== 'boolean') {
+      throw new Error('Unexpected API response format.');
+    }
+    if (!response.data.isSuccess) {
+      throw new Error(response.data.message || 'Request failed.');
+    }
+    return response.data.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      const message = error.response?.data?.message || error.message;
+      throw new Error(message);
+    }
+    throw error;
+  }
+}
+
+
+
+CalendarsPage.tsx
+// ADD THIS FUNCTION
+async function saveHoliday() {
+  if (!holiday) return;
+  
+  if (!holiday.name.trim()) {
+    message.error('Enter holiday name');
+    return;
+  }
+
+  setBusy(true);
+  try {
+    await request('POST', endpoints.calendars.saveHoliday, {
+      id: holiday.id,
+      calendarId: holiday.calendarId,
+      userId,
+      name: holiday.name,
+      holidayDate: holiday.date.format('YYYY-MM-DD') + 'T00:00:00',
+    });
+
+    setHoliday(null);
+    await holidays.reload();
+    message.success('Holiday saved');
+  } catch (e) {
+    message.error(errorText(e));  // Shows "A holiday already exists..."
+  } finally {
+    setBusy(false);
+  }
+}
+
+
+
+
+
+// BEFORE: onOk={async () => { ... }}  (inline)
+// AFTER:
+<Modal
+  open={!!holiday}
+  onOk={saveHoliday}  // Use the extracted function
+  // ... rest same
+>
+>
+
