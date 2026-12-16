@@ -1,0 +1,364 @@
+calendarHelpers
+
+import type { Dayjs } from 'dayjs';
+import type { Row } from '../../api/httpClient';
+
+export type { Row };
+
+export interface WorkingDayOption {
+  code: number;
+  label: string;
+  days: number[];
+}
+
+export const WORKING_DAYS_OPTIONS: WorkingDayOption[] = [
+  { code: 0, label: 'Mon – Fri', days: [1, 2, 3, 4, 5] },
+  { code: 1, label: 'Mon – Sat', days: [1, 2, 3, 4, 5, 6] },
+];
+
+export interface CalendarView {
+  id: number;
+  name: string;
+  timeZone: string;
+  workStart: string;
+  workEnd: string;
+  daysId: number;
+  isDefault: boolean;
+}
+
+export interface HolidayView {
+  id: number;
+  calendarId: number;
+  name: string;
+  date: string;
+}
+
+export function mapCalendar(row: Row): CalendarView {
+  return {
+    id: Number(row.id),
+    name: String(row.name ?? 'Untitled'),
+    timeZone: String(row.timeZone ?? ''),
+    workStart: String(row.workStart ?? ''),
+    workEnd: String(row.workEnd ?? ''),
+    daysId: Number(row.daysId ?? 0),
+    isDefault: Boolean(row.isDefault),
+  };
+}
+
+export function mapHoliday(row: Row): HolidayView {
+  const raw = String(row.holidayDate ?? '');
+
+  return {
+    id: Number(row.id),
+    calendarId: Number(row.calendarId ?? 0),
+    name: String(row.name ?? ''),
+    date: raw.slice(0, 10),
+  };
+}
+
+export const isoDay = (d: Dayjs): number =>
+  d.day() === 0 ? 7 : d.day();
+
+export const shortTime = (
+  time: string | null | undefined
+): string => (time ?? '').replace(/^0(\d)/, '$1');
+
+
+
+
+
+
+CalendarModals.tsx
+
+
+import { useEffect } from 'react';
+import {
+  Modal,
+  Input,
+  DatePicker,
+  Button,
+  Row,
+  Col,
+  Select,
+  Form,
+} from 'antd';
+
+import dayjs from 'dayjs';
+import { WORKING_DAYS_OPTIONS } from './calendarHelpers';
+
+interface AddHolidayProps {
+  open: boolean;
+  onCancel: () => void;
+  onFinish: (values: { date: dayjs.Dayjs; name: string }) => void;
+  calendarName: string;
+  initialDate?: string | null;
+  busy?: boolean;
+}
+
+export function AddHolidayModal({
+  open,
+  onCancel,
+  onFinish,
+  calendarName,
+  initialDate,
+  busy,
+}: AddHolidayProps) {
+  const [form] = Form.useForm();
+
+  useEffect(() => {
+    if (open) {
+      form.setFieldsValue({
+        date: initialDate ? dayjs(initialDate) : null,
+        name: '',
+      });
+    }
+  }, [open, initialDate, form]);
+
+  return (
+    <Modal
+      title={`Add holiday to ${calendarName}`}
+      open={open}
+      onCancel={onCancel}
+      width={500}
+      centered
+      confirmLoading={busy}
+      footer={[
+        <Button key="cancel" onClick={onCancel}>
+          Cancel
+        </Button>,
+        <Button
+          key="submit"
+          type="primary"
+          loading={busy}
+          onClick={() =>
+            form.validateFields().then(onFinish).catch(() => {})
+          }
+          style={{
+            backgroundColor: '#dc2626',
+            borderColor: '#dc2626',
+          }}
+        >
+          Add holiday
+        </Button>,
+      ]}
+    >
+      <Form form={form} layout="vertical" style={{ marginTop: 20 }}>
+        <Form.Item
+          name="date"
+          label="Date"
+          rules={[{ required: true, message: 'Please select a date!' }]}
+        >
+          <DatePicker
+            style={{ width: '100%', padding: '8px 12px' }}
+            format="DD MMM YYYY"
+          />
+        </Form.Item>
+
+        <Form.Item
+          name="name"
+          label="Name"
+          rules={[{ required: true, message: 'Please enter holiday name!' }]}
+        >
+          <Input
+            placeholder="e.g. Iqbal Day"
+            style={{ padding: '8px 12px' }}
+          />
+        </Form.Item>
+      </Form>
+    </Modal>
+  );
+}
+
+const DEFAULT_CALENDAR_VALUES = {
+  name: '',
+  usedBy: '',
+  workStart: '09:00:00',
+  workEnd: '17:00:00',
+  daysId: 0,
+  timeZone: 'Asia/Karachi',
+};
+
+const TIME_RULE = {
+  pattern: /^\d{2}:\d{2}(:\d{2})?$/,
+  message: 'Use HH:MM or HH:MM:SS',
+};
+
+interface NewCalendarProps {
+  open: boolean;
+  onCancel: () => void;
+  onFinish: (values: Record<string, unknown>) => void;
+  initial?: Record<string, unknown> | null;
+  busy?: boolean;
+}
+
+export function NewCalendarModal({
+  open,
+  onCancel,
+  onFinish,
+  initial,
+  busy,
+}: NewCalendarProps) {
+  const [form] = Form.useForm();
+  const isEdit = Boolean(initial);
+
+  useEffect(() => {
+    if (open) {
+      form.resetFields();
+
+      form.setFieldsValue({
+        ...DEFAULT_CALENDAR_VALUES,
+        ...initial,
+        daysId: Number(initial?.daysId ?? 0),
+      });
+    }
+  }, [open, initial, form]);
+
+  return (
+    <Modal
+      title={isEdit ? 'Edit calendar' : 'Create new calendar'}
+      open={open}
+      onCancel={onCancel}
+      width={640}
+      centered
+      confirmLoading={busy}
+      styles={{
+        body: { maxHeight: '70vh', overflowY: 'auto' },
+      }}
+      footer={[
+        <Button key="cancel" onClick={onCancel}>
+          Cancel
+        </Button>,
+        <Button
+          key="submit"
+          type="primary"
+          loading={busy}
+          onClick={() =>
+            form.validateFields().then(onFinish).catch(() => {})
+          }
+          style={{
+            backgroundColor: '#dc2626',
+            borderColor: '#dc2626',
+          }}
+        >
+          {isEdit ? 'Save changes' : 'Create calendar'}
+        </Button>,
+      ]}
+    >
+      <Form form={form} layout="vertical" style={{ marginTop: 20 }}>
+        <Form.Item
+          name="name"
+          label="Calendar Name"
+          rules={[{ required: true, message: 'Please enter calendar name!' }]}
+        >
+          <Input placeholder="e.g. Branch Operations" />
+        </Form.Item>
+
+        <Form.Item name="usedBy" label="Used by (Optional)">
+          <Input placeholder="e.g. Branch Operations" />
+        </Form.Item>
+
+        <Row gutter={12}>
+          <Col span={12}>
+            <Form.Item
+              name="workStart"
+              label="Day starts"
+              rules={[{ required: true, ...TIME_RULE }]}
+            >
+              <Input placeholder="09:00:00" maxLength={8} />
+            </Form.Item>
+          </Col>
+
+          <Col span={12}>
+            <Form.Item
+              name="workEnd"
+              label="Day ends"
+              rules={[{ required: true, ...TIME_RULE }]}
+            >
+              <Input placeholder="17:00:00" maxLength={8} />
+            </Form.Item>
+          </Col>
+        </Row>
+
+        <Row gutter={12}>
+          <Col span={12}>
+            <Form.Item
+              name="daysId"
+              label="Working days"
+              rules={[{ required: true, message: 'Select working days' }]}
+            >
+              <Select
+                options={WORKING_DAYS_OPTIONS.map((option) => ({
+                  value: option.code,
+                  label: option.label,
+                }))}
+              />
+            </Form.Item>
+          </Col>
+
+          <Col span={12}>
+            <Form.Item name="timeZone" label="Time zone">
+              <Input placeholder="Asia/Karachi" />
+            </Form.Item>
+          </Col>
+        </Row>
+      </Form>
+    </Modal>
+  );
+}
+
+
+
+
+CalendarsPage
+
+async function handleSubmitNewOrEdit(
+  values: Record<string, unknown>
+) {
+  setBusy(true);
+
+  try {
+    const daysId = Number(values.daysId);
+
+    if (!Number.isInteger(daysId) || ![0, 1].includes(daysId)) {
+      throw new Error('Invalid working days selection.');
+    }
+
+    const wasEdit = editingRow !== null;
+
+    const payload = wasEdit
+      ? {
+          ...editingRow,
+          ...values,
+          id: editingRow.id,
+          daysId,
+          userId,
+        }
+      : {
+          ...values,
+          id: 0,
+          daysId,
+          userId,
+          isDefault: false,
+        };
+
+    await saveBusinessCalendar(payload);
+
+    await reloadCalendars();
+
+    setIsNewOpen(false);
+    setEditingRow(null);
+
+    message.success(
+      wasEdit ? 'Calendar updated' : 'Calendar created'
+    );
+  } catch (e) {
+    message.error(apiErrorText(e));
+  } finally {
+    setBusy(false);
+  }
+}
+
+
+
+
+
