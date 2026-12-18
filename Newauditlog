@@ -1,0 +1,645 @@
+Pehle diye gaye code mein search/filter bar nahi tha. Ab maine GridTable aur AuditLogsPage dono ko update kar diya hai jismein Search + Action + Status + Object Type + Date Range filter bar aur Reset button laga hua hai.
+
+Neeche pura updated code ek sath diya gaya hai:
+
+---
+
+1. src/components/GridTable.css
+
+```css
+.grid-table-wrapper {
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid #f0f0f0;
+  overflow: hidden;
+}
+
+.grid-table-toolbar {
+  padding: 12px 16px;
+  border-bottom: 1px solid #f0f0f0;
+  background: #fff;
+}
+
+.grid-table-scroll {
+  overflow-x: auto;
+}
+
+.grid-table-header,
+.grid-table-row {
+  display: grid;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.grid-table-header {
+  background: #fafafa;
+  font-weight: 600;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.grid-table-header-cell,
+.grid-table-cell {
+  padding: 10px 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+
+.grid-table-cell {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.grid-table-row:hover {
+  background: #fafafa;
+}
+
+.grid-table-row.clickable {
+  cursor: pointer;
+}
+
+.grid-table-empty {
+  padding: 32px;
+  text-align: center;
+  color: #999;
+}
+
+.grid-table-loader {
+  padding: 24px;
+  text-align: center;
+}
+
+.grid-table-pagination {
+  padding: 12px;
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid #f0f0f0;
+}
+```
+
+---
+
+2. src/components/GridTable.tsx
+
+```tsx
+import React, { useEffect, useMemo, useState } from 'react';
+import { Alert, Empty, Pagination, Spin } from 'antd';
+import './GridTable.css';
+
+export interface GridColumn<T = any> {
+  key: string;
+  title: string;
+  width?: string;
+  align?: 'left' | 'center' | 'right';
+  render?: (value: any, row: T) => React.ReactNode;
+}
+
+export interface GridTableProps<T = any> {
+  columns: GridColumn<T>[];
+  rows: T[];
+  rowKey: keyof T | ((row: T) => string | number);
+  loading?: boolean;
+  error?: string;
+  emptyText?: string;
+  pageSize?: number;
+  total?: number;
+  serverSide?: boolean;
+  currentPage?: number;
+  onPageChange?: (page: number, pageSize: number) => void;
+  onRowClick?: (row: T) => void;
+  minWidth?: number;
+  toolbar?: React.ReactNode;
+}
+
+export function GridTable<T = any>({
+  columns,
+  rows,
+  rowKey,
+  loading = false,
+  error,
+  emptyText = 'No records found',
+  pageSize = 20,
+  total,
+  serverSide = false,
+  currentPage,
+  onPageChange,
+  onRowClick,
+  minWidth = 1200,
+  toolbar,
+}: GridTableProps<T>) {
+  const [page, setPage] = useState(currentPage ?? 1);
+  const [size, setSize] = useState(pageSize);
+
+  const templateColumns = columns
+    .map((c) => c.width ?? 'minmax(120px, 1fr)')
+    .join(' ');
+
+  const pagedRows = useMemo(() => {
+    if (serverSide) return rows;
+    const start = (page - 1) * size;
+    return rows.slice(start, start + size);
+  }, [rows, page, size, serverSide]);
+
+  const totalCount = total ?? rows.length;
+
+  // Agar filter/search se rows kam ho jayein aur current page out of range ho jaye
+  useEffect(() => {
+    const maxPage = Math.max(1, Math.ceil(totalCount / size));
+    if (page > maxPage) setPage(1);
+  }, [totalCount, size, page]);
+
+  function handlePageChange(nextPage: number, nextSize: number) {
+    const sizeChanged = nextSize !== size;
+    const targetPage = sizeChanged ? 1 : nextPage;
+    setSize(nextSize);
+    setPage(targetPage);
+    onPageChange?.(targetPage, nextSize);
+  }
+
+  function getRowKey(row: T, index: number): string | number {
+    if (typeof rowKey === 'function') return rowKey(row);
+    const val = (row as any)[rowKey];
+    return val != null ? String(val) : index;
+  }
+
+  if (error) {
+    return (
+      <Alert
+        type="error"
+        message="Failed to load data"
+        description={error}
+        showIcon
+      />
+    );
+  }
+
+  return (
+    <div className="grid-table-wrapper">
+      {toolbar && <div className="grid-table-toolbar">{toolbar}</div>}
+
+      {loading && (
+        <div className="grid-table-loader">
+          <Spin />
+        </div>
+      )}
+
+      <div className="grid-table-scroll">
+        <div
+          className="grid-table-header"
+          style={{ gridTemplateColumns: templateColumns, minWidth }}
+        >
+          {columns.map((col) => (
+            <div
+              key={col.key}
+              className="grid-table-header-cell"
+              style={{ textAlign: col.align ?? 'left' }}
+            >
+              {col.title}
+            </div>
+          ))}
+        </div>
+
+        {pagedRows.length === 0 ? (
+          <div className="grid-table-empty">
+            <Empty description={emptyText} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          </div>
+        ) : (
+          pagedRows.map((row, index) => (
+            <div
+              key={getRowKey(row, index)}
+              className={`grid-table-row${onRowClick ? ' clickable' : ''}`}
+              style={{ gridTemplateColumns: templateColumns, minWidth }}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+            >
+              {columns.map((col) => {
+                const value = (row as any)[col.key];
+                return (
+                  <div
+                    key={col.key}
+                    className="grid-table-cell"
+                    style={{ textAlign: col.align ?? 'left' }}
+                    title={typeof value === 'string' ? value : undefined}
+                  >
+                    {col.render
+                      ? col.render(value, row)
+                      : value != null && value !== ''
+                        ? String(value)
+                        : '—'}
+                  </div>
+                );
+              })}
+            </div>
+          ))
+        )}
+      </div>
+
+      {totalCount > size && (
+        <div className="grid-table-pagination">
+          <Pagination
+            current={serverSide ? currentPage : page}
+            pageSize={size}
+            total={totalCount}
+            onChange={handlePageChange}
+            showSizeChanger
+            pageSizeOptions={[10, 20, 50, 100]}
+            showTotal={(t, range) => `${range[0]}-${range[1]} of ${t} records`}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+```
+
+---
+
+3. src/features/audit-logs/AuditLogsPage.tsx (Search + Filter Bar ke sath)
+
+```tsx
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button, DatePicker, Input, Select, Space, Tag, Tooltip, Typography } from 'antd';
+import { ReloadOutlined, SearchOutlined, ClearOutlined } from '@ant-design/icons';
+import dayjs, { type Dayjs } from 'dayjs';
+import { PageHeader } from '../../components/UI';
+import { GridTable, type GridColumn } from '../../components/GridTable';
+import { request, errorText } from '../../api/httpClient';
+import { endpoints } from '../../api/endpoints';
+
+const { Text } = Typography;
+const { RangePicker } = DatePicker;
+
+interface AuditLogRecord {
+  id: number;
+  objectType?: number;
+  objectTypeName?: string;
+  objectName?: string;
+  recordId?: string;
+  actionType?: number;
+  actionTypeName?: string;
+  oldData?: string | null;
+  newData?: string | null;
+  status?: number;
+  statusName?: string;
+  message?: string | null;
+  correlationId?: string;
+  performedBy?: string;
+  createdAt?: string;
+  IP_Address?: string;
+}
+
+interface AuditLogResponse {
+  auditRecordCount: number;
+  auditList: AuditLogRecord[];
+}
+
+function prettyJson(value?: string | null): string {
+  if (!value) return '';
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2);
+  } catch {
+    return value;
+  }
+}
+
+function DataCell({ value }: { value?: string | null }) {
+  if (!value) return <>—</>;
+  return (
+    <Tooltip
+      title={
+        <pre style={{ margin: 0, maxHeight: 300, overflow: 'auto', fontSize: 12 }}>
+          {prettyJson(value)}
+        </pre>
+      }
+    >
+      <Text ellipsis style={{ maxWidth: 180 }}>
+        {value}
+      </Text>
+    </Tooltip>
+  );
+}
+
+const actionColor: Record<string, string> = {
+  Insert: 'green',
+  Update: 'blue',
+  Delete: 'red',
+};
+
+const statusColor: Record<string, string> = {
+  Success: 'green',
+  Failed: 'red',
+  Fail: 'red',
+};
+
+export default function AuditLogsPage() {
+  const [rows, setRows] = useState<AuditLogRecord[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  // Filter states
+  const [searchText, setSearchText] = useState('');
+  const [actionFilter, setActionFilter] = useState<string | undefined>();
+  const [statusFilter, setStatusFilter] = useState<string | undefined>();
+  const [objectTypeFilter, setObjectTypeFilter] = useState<string | undefined>();
+  const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await request<AuditLogResponse>(
+        'GET',
+        endpoints.auditLogs.list,
+      );
+      setRows(data.auditList ?? []);
+      setTotal(data.auditRecordCount ?? data.auditList?.length ?? 0);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Dropdown options dynamically from data
+  const actionOptions = useMemo(() => {
+    const set = new Set(rows.map((r) => r.actionTypeName).filter(Boolean));
+    return Array.from(set).map((v) => ({ label: String(v), value: String(v) }));
+  }, [rows]);
+
+  const statusOptions = useMemo(() => {
+    const set = new Set(rows.map((r) => r.statusName).filter(Boolean));
+    return Array.from(set).map((v) => ({ label: String(v), value: String(v) }));
+  }, [rows]);
+
+  const objectTypeOptions = useMemo(() => {
+    const set = new Set(rows.map((r) => r.objectTypeName).filter(Boolean));
+    return Array.from(set).map((v) => ({ label: String(v), value: String(v) }));
+  }, [rows]);
+
+  // Filtered rows
+  const filteredRows = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+
+    return rows.filter((row) => {
+      // Global search
+      if (q) {
+        const haystack = [
+          row.id,
+          row.objectTypeName,
+          row.objectName,
+          row.recordId,
+          row.actionTypeName,
+          row.statusName,
+          row.message,
+          row.correlationId,
+          row.performedBy,
+          row.IP_Address,
+          row.oldData,
+          row.newData,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+
+        if (!haystack.includes(q)) return false;
+      }
+
+      // Action filter
+      if (actionFilter && row.actionTypeName !== actionFilter) return false;
+
+      // Status filter
+      if (statusFilter && row.statusName !== statusFilter) return false;
+
+      // Object type filter
+      if (objectTypeFilter && row.objectTypeName !== objectTypeFilter) return false;
+
+      // Date range filter
+      if (dateRange && (dateRange[0] || dateRange[1]) && row.createdAt) {
+        const created = dayjs(row.createdAt);
+        if (dateRange[0] && created.isBefore(dateRange[0].startOf('day'))) return false;
+        if (dateRange[1] && created.isAfter(dateRange[1].endOf('day'))) return false;
+      }
+
+      return true;
+    });
+  }, [rows, searchText, actionFilter, statusFilter, objectTypeFilter, dateRange]);
+
+  const hasActiveFilter =
+    Boolean(searchText) ||
+    Boolean(actionFilter) ||
+    Boolean(statusFilter) ||
+    Boolean(objectTypeFilter) ||
+    Boolean(dateRange?.[0] || dateRange?.[1]);
+
+  function resetFilters() {
+    setSearchText('');
+    setActionFilter(undefined);
+    setStatusFilter(undefined);
+    setObjectTypeFilter(undefined);
+    setDateRange(null);
+  }
+
+  const columns: GridColumn<AuditLogRecord>[] = [
+    { key: 'id', title: 'ID', width: '70px' },
+    { key: 'objectTypeName', title: 'Object Type', width: '110px' },
+    { key: 'objectName', title: 'Object Name', width: '180px' },
+    { key: 'recordId', title: 'Record ID', width: '90px' },
+    {
+      key: 'actionTypeName',
+      title: 'Action',
+      width: '100px',
+      render: (v) => (
+        <Tag color={actionColor[String(v)] ?? 'default'}>{String(v ?? '—')}</Tag>
+      ),
+    },
+    {
+      key: 'oldData',
+      title: 'Old Data',
+      width: '200px',
+      render: (v) => <DataCell value={v} />,
+    },
+    {
+      key: 'newData',
+      title: 'New Data',
+      width: '200px',
+      render: (v) => <DataCell value={v} />,
+    },
+    {
+      key: 'statusName',
+      title: 'Status',
+      width: '100px',
+      render: (v) => (
+        <Tag color={statusColor[String(v)] ?? 'default'}>{String(v ?? '—')}</Tag>
+      ),
+    },
+    {
+      key: 'message',
+      title: 'Message',
+      width: '160px',
+      render: (v) => (v ? String(v) : '—'),
+    },
+    { key: 'correlationId', title: 'Correlation ID', width: '200px' },
+    { key: 'performedBy', title: 'Performed By', width: '150px' },
+    {
+      key: 'createdAt',
+      title: 'Created At',
+      width: '170px',
+      render: (v) =>
+        v ? dayjs(String(v)).format('DD MMM YYYY, HH:mm:ss') : '—',
+    },
+    { key: 'IP_Address', title: 'IP Address', width: '120px' },
+  ];
+
+  const filterBar = (
+    <Space wrap size={[8, 8]} style={{ width: '100%' }}>
+      <Input
+        allowClear
+        prefix={<SearchOutlined />}
+        placeholder="Search object, user, correlationId, data..."
+        value={searchText}
+        onChange={(e) => setSearchText(e.target.value)}
+        style={{ width: 280 }}
+      />
+
+      <Select
+        allowClear
+        placeholder="Action"
+        value={actionFilter}
+        onChange={setActionFilter}
+        options={actionOptions}
+        style={{ width: 130 }}
+      />
+
+      <Select
+        allowClear
+        placeholder="Status"
+        value={statusFilter}
+        onChange={setStatusFilter}
+        options={statusOptions}
+        style={{ width: 130 }}
+      />
+
+      <Select
+        allowClear
+        placeholder="Object Type"
+        value={objectTypeFilter}
+        onChange={setObjectTypeFilter}
+        options={objectTypeOptions}
+        style={{ width: 140 }}
+      />
+
+      <RangePicker
+        value={dateRange}
+        onChange={(val) => setDateRange(val as [Dayjs | null, Dayjs | null] | null)}
+        style={{ width: 260 }}
+      />
+
+      {hasActiveFilter && (
+        <Button icon={<ClearOutlined />} onClick={resetFilters}>
+          Reset
+        </Button>
+      )}
+
+      <Button
+        icon={<ReloadOutlined />}
+        onClick={() => void load()}
+        loading={loading}
+      >
+        Refresh
+      </Button>
+    </Space>
+  );
+
+  return (
+    <div>
+      <PageHeader
+        title="Audit Logs"
+        subtitle={
+          hasActiveFilter
+            ? `Showing ${filteredRows.length} of ${total} records`
+            : `Total records: ${total}`
+        }
+      />
+
+      <GridTable<AuditLogRecord>
+        columns={columns}
+        rows={filteredRows}
+        rowKey="id"
+        loading={loading}
+        error={error}
+        pageSize={20}
+        total={hasActiveFilter ? filteredRows.length : total}
+        minWidth={1900}
+        toolbar={filterBar}
+        emptyText={
+          hasActiveFilter
+            ? 'No records match your search/filter'
+            : 'No audit logs found'
+        }
+      />
+    </div>
+  );
+}
+```
+
+---
+
+4. src/api/endpoints.ts (existing file me add karein)
+
+```ts
+export const endpoints = {
+  // ... existing endpoints ...
+  auditLogs: {
+    list: 'AuditLog/audit-logs-get',
+  },
+};
+```
+
+---
+
+5. src/app/navigation.tsx (sidebar me tab add karein)
+
+```tsx
+import { AuditOutlined } from '@ant-design/icons';
+
+// platformMenu array ke andar:
+{
+  label: 'Audit Logs',
+  path: '/platform/audit-logs',
+  icon: <AuditOutlined />,
+},
+```
+
+---
+
+6. src/app/router.tsx (route add karein)
+
+```tsx
+import AuditLogsPage from '../features/audit-logs/AuditLogsPage';
+
+// platform routes ke andar:
+<Route path="/platform/audit-logs" element={<AuditLogsPage />} />
+```
+
+---
+
+Search / Filter Bar me kya-kya hai:
+
+Control Kaam
+Search Input objectName, recordId, action, status, message, correlationId, performedBy, IP_Address, oldData, newData — sab me search karta hai
+Action Select Insert / Update / Delete filter
+Status Select Success / Failed filter
+Object Type Select Table, etc. filter
+Date Range Picker createdAt ke hisab se date range filter
+Reset Button Sab filters clear kar deta hai (sirf active filter hone par dikhta hai)
+Refresh Button API se dobara data load karta hai
+Pagination Auto Reset Filter lagne par page automatically page 1 par aa jata hai
+
+Ab table ke upar pura filter/search bar dikhega aur data real-time filter hoga.
