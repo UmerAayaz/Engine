@@ -1,0 +1,544 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Avatar,
+  Button,
+  DatePicker,
+  Input,
+  Select,
+  Space,
+  Tag,
+  Tooltip,
+  Typography,
+} from 'antd';
+import {
+  AuditOutlined,
+  ClearOutlined,
+  EyeOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
+import dayjs, { type Dayjs } from 'dayjs';
+import { GridTable, type GridColumn } from '../../components/GridTable';
+import { request, errorText } from '../../api/httpClient';
+import { endpoints } from '../../api/endpoints';
+import AuditLogDrawer, {
+  type AuditLogRecord,
+  type AuditLogResponse,
+  prettyJson,
+  formatRelative,
+  getActionTag,
+  getStatusBadge,
+} from './AuditLogDrawer';
+
+const { RangePicker } = DatePicker;
+const { Text } = Typography;
+
+export default function AuditLogsPage() {
+  const [rows, setRows] = useState<AuditLogRecord[]>([]);
+  const [totalFromApi, setTotalFromApi] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [selectedRow, setSelectedRow] = useState<AuditLogRecord | null>(null);
+
+  // Client-side pagination (API me pageNumber/pageSize nahi bhejenge)
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(100);
+
+  // Filters (har change par API hit)
+  const [searchText, setSearchText] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [actionFilter, setActionFilter] = useState<string | undefined>();
+  const [statusFilter, setStatusFilter] = useState<string | undefined>();
+  const [objectTypeFilter, setObjectTypeFilter] = useState<string | undefined>();
+  const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(
+    null,
+  );
+
+  // Search debounce (400ms) — select/date changes immediate hit karte hain
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchText), 400);
+    return () => clearTimeout(t);
+  }, [searchText]);
+
+  // API call: sirf filter params, koi pageNumber/pageSize nahi
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const params = new URLSearchParams();
+      if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+      if (actionFilter) params.set('actionType', actionFilter);
+      if (statusFilter) params.set('status', statusFilter);
+      if (objectTypeFilter) params.set('objectType', objectTypeFilter);
+      if (dateRange?.[0]) params.set('fromDate', dateRange[0].format('YYYY-MM-DD'));
+      if (dateRange?.[1]) params.set('toDate', dateRange[1].format('YYYY-MM-DD'));
+
+      const qs = params.toString();
+      const url = qs
+        ? `${endpoints.auditLogs.list}?${qs}`
+        : endpoints.auditLogs.list;
+
+      const data = await request<AuditLogResponse>('GET', url);
+
+      setRows(data.auditList ?? []);
+      setTotalFromApi(data.auditRecordCount ?? data.auditList?.length ?? 0);
+      setPage(1); // har filter hit ke baad page 1 par
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    debouncedSearch,
+    actionFilter,
+    statusFilter,
+    objectTypeFilter,
+    dateRange,
+  ]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Fallback local filter (agar backend query params ignore kare)
+  const displayRows = useMemo(() => {
+    const q = debouncedSearch.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (q) {
+        const haystack = [
+          row.id,
+          row.objectTypeName,
+          row.objectName,
+          row.recordId,
+          row.actionTypeName,
+          row.statusName,
+          row.message,
+          row.correlationId,
+          row.performedBy,
+          row.IP_Address,
+          row.oldData,
+          row.newData,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      if (actionFilter && row.actionTypeName !== actionFilter) return false;
+      if (statusFilter && row.statusName !== statusFilter) return false;
+      if (objectTypeFilter && row.objectTypeName !== objectTypeFilter) return false;
+      if (dateRange && (dateRange[0] || dateRange[1]) && row.createdAt) {
+        const created = dayjs(row.createdAt);
+        if (dateRange[0] && created.isBefore(dateRange[0].startOf('day'))) return false;
+        if (dateRange[1] && created.isAfter(dateRange[1].endOf('day'))) return false;
+      }
+      return true;
+    });
+  }, [
+    rows,
+    debouncedSearch,
+    actionFilter,
+    statusFilter,
+    objectTypeFilter,
+    dateRange,
+  ]);
+
+  // Client-side slicing: 119 records -> page 1: 100, page 2: 19
+  const pagedRows = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return displayRows.slice(start, start + pageSize);
+  }, [displayRows, page, pageSize]);
+
+  // Dropdown options (current returned data se)
+  const actionOptions = useMemo(() => {
+    const set = new Set(rows.map((r) => r.actionTypeName).filter(Boolean));
+    return Array.from(set).map((v) => ({ label: String(v), value: String(v) }));
+  }, [rows]);
+
+  const statusOptions = useMemo(() => {
+    const set = new Set(rows.map((r) => r.statusName).filter(Boolean));
+    return Array.from(set).map((v) => ({ label: String(v), value: String(v) }));
+  }, [rows]);
+
+  const objectTypeOptions = useMemo(() => {
+    const set = new Set(rows.map((r) => r.objectTypeName).filter(Boolean));
+    return Array.from(set).map((v) => ({ label: String(v), value: String(v) }));
+  }, [rows]);
+
+  const hasActiveFilter =
+    Boolean(searchText) ||
+    Boolean(actionFilter) ||
+    Boolean(statusFilter) ||
+    Boolean(objectTypeFilter) ||
+    Boolean(dateRange?.[0] || dateRange?.[1]);
+
+  function resetFilters() {
+    setSearchText('');
+    setActionFilter(undefined);
+    setStatusFilter(undefined);
+    setObjectTypeFilter(undefined);
+    setDateRange(null);
+  }
+
+  // Pagination change par API hit nahi — sirf local page state update
+  function handlePageChange(nextPage: number, nextSize: number) {
+    if (nextSize !== pageSize) {
+      setPageSize(nextSize);
+      setPage(1);
+    } else {
+      setPage(nextPage);
+    }
+  }
+
+  const columns: GridColumn<AuditLogRecord>[] = [
+    {
+      key: 'id',
+      title: 'ID',
+      width: '80px',
+      render: (v) => <span className="cell-id">#{v ?? '—'}</span>,
+    },
+    {
+      key: 'objectTypeName',
+      title: 'Object Type',
+      width: '120px',
+      render: (v) => (v ? <span className="cell-object-type">{v}</span> : '—'),
+    },
+    {
+      key: 'objectName',
+      title: 'Object Name',
+      width: '190px',
+      render: (v) => (
+        <Tooltip title={String(v ?? '')}>
+          <span className="cell-object-name">{String(v ?? '—')}</span>
+        </Tooltip>
+      ),
+    },
+    {
+      key: 'recordId',
+      title: 'Record ID',
+      width: '100px',
+      render: (v) => <span className="cell-mono">{v ?? '—'}</span>,
+    },
+    {
+      key: 'actionTypeName',
+      title: 'Action',
+      width: '120px',
+      render: (v) => getActionTag(v),
+    },
+    {
+      key: 'oldData',
+      title: 'Old Data',
+      width: '190px',
+      render: (v) =>
+        v ? (
+          <Tooltip
+            title={
+              <pre style={{ margin: 0, maxHeight: 260, overflow: 'auto', fontSize: 12 }}>
+                {prettyJson(v)}
+              </pre>
+            }
+          >
+            <div className="cell-json-preview">{v}</div>
+          </Tooltip>
+        ) : (
+          <span style={{ color: '#cbd5e1' }}>—</span>
+        ),
+    },
+    {
+      key: 'newData',
+      title: 'New Data',
+      width: '190px',
+      render: (v) =>
+        v ? (
+          <Tooltip
+            title={
+              <pre style={{ margin: 0, maxHeight: 260, overflow: 'auto', fontSize: 12 }}>
+                {prettyJson(v)}
+              </pre>
+            }
+          >
+            <div className="cell-json-preview">{v}</div>
+          </Tooltip>
+        ) : (
+          <span style={{ color: '#cbd5e1' }}>—</span>
+        ),
+    },
+    {
+      key: 'statusName',
+      title: 'Status',
+      width: '120px',
+      render: (v) => getStatusBadge(v),
+    },
+    {
+      key: 'message',
+      title: 'Message',
+      width: '150px',
+      render: (v) =>
+        v ? (
+          <Tooltip title={String(v)}>
+            <Text ellipsis style={{ maxWidth: 140 }}>
+              {String(v)}
+            </Text>
+          </Tooltip>
+        ) : (
+          <span style={{ color: '#cbd5e1' }}>—</span>
+        ),
+    },
+    {
+      key: 'correlationId',
+      title: 'Correlation ID',
+      width: '210px',
+      render: (v) =>
+        v ? (
+          <Text
+            className="cell-mono"
+            copyable={{ text: String(v), tooltips: ['Copy', 'Copied!'] }}
+          >
+            {String(v)}
+          </Text>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      key: 'performedBy',
+      title: 'Performed By',
+      width: '160px',
+      render: (v) =>
+        v ? (
+          <span className="cell-user">
+            <Avatar
+              size={22}
+              icon={<UserOutlined />}
+              style={{ backgroundColor: '#6366f1' }}
+            />
+            {String(v)}
+          </span>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      key: 'createdAt',
+      title: 'Created At',
+      width: '175px',
+      render: (v) =>
+        v ? (
+          <div>
+            <div className="cell-date-main">
+              {dayjs(String(v)).format('DD MMM YYYY, HH:mm:ss')}
+            </div>
+            <div className="cell-date-sub">{formatRelative(String(v))}</div>
+          </div>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      key: 'IP_Address',
+      title: 'IP Address',
+      width: '120px',
+      render: (v) => <span className="cell-mono">{v || '—'}</span>,
+    },
+    {
+      key: 'actions',
+      title: '',
+      width: '60px',
+      align: 'center',
+      render: (_v, row) => (
+        <Button
+          type="text"
+          size="small"
+          icon={<EyeOutlined />}
+          style={{ color: '#4f46e5' }}
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedRow(row);
+          }}
+        />
+      ),
+    },
+  ];
+
+  const filterBar = (
+    <Space
+      wrap
+      size={[8, 8]}
+      style={{ width: '100%', justifyContent: 'space-between' }}
+    >
+      <Space wrap size={[8, 8]}>
+        <Input
+          allowClear
+          prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+          placeholder="Search (hits API)..."
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          style={{ width: 280 }}
+        />
+        <Select
+          allowClear
+          placeholder="Action"
+          value={actionFilter}
+          onChange={setActionFilter}
+          options={actionOptions}
+          style={{ width: 130 }}
+        />
+        <Select
+          allowClear
+          placeholder="Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={statusOptions}
+          style={{ width: 130 }}
+        />
+        <Select
+          allowClear
+          placeholder="Object Type"
+          value={objectTypeFilter}
+          onChange={setObjectTypeFilter}
+          options={objectTypeOptions}
+          style={{ width: 145 }}
+        />
+        <RangePicker
+          value={dateRange}
+          onChange={(val) =>
+            setDateRange(val as [Dayjs | null, Dayjs | null] | null)
+          }
+          style={{ width: 250 }}
+        />
+        {hasActiveFilter && (
+          <Button icon={<ClearOutlined />} onClick={resetFilters}>
+            Reset
+          </Button>
+        )}
+      </Space>
+
+      <Button
+        icon={<ReloadOutlined />}
+        onClick={() => void load()}
+        loading={loading}
+      >
+        Refresh
+      </Button>
+    </Space>
+  );
+
+  return (
+    <div style={{ padding: '4px 0' }}>
+      {/* Header Banner */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 12,
+          padding: '16px 20px',
+          marginBottom: 16,
+          borderRadius: 14,
+          background:
+            'linear-gradient(135deg, #eef2ff 0%, #f8fafc 60%, #ffffff 100%)',
+          border: '1px solid #e2e8f0',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div
+            style={{
+              width: 42,
+              height: 42,
+              borderRadius: 12,
+              background: '#4f46e5',
+              color: '#fff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 20,
+              boxShadow: '0 4px 12px rgba(79, 70, 229, 0.28)',
+            }}
+          >
+            <AuditOutlined />
+          </div>
+          <div>
+            <div style={{ fontSize: 18, fontWeight: 700, color: '#0f172a' }}>
+              Audit Logs
+            </div>
+            <div style={{ fontSize: 12.5, color: '#64748b' }}>
+              Track all platform insert, update, and delete activities
+            </div>
+          </div>
+        </div>
+
+        <Space size={10} wrap>
+          <Tag
+            style={{
+              borderRadius: 99,
+              padding: '4px 12px',
+              fontSize: 12.5,
+              fontWeight: 600,
+              background: '#ffffff',
+              borderColor: '#cbd5e1',
+            }}
+          >
+            Total: {totalFromApi || rows.length}
+          </Tag>
+          <Tag
+            style={{
+              borderRadius: 99,
+              padding: '4px 12px',
+              fontSize: 12.5,
+              fontWeight: 600,
+              background: '#eef2ff',
+              borderColor: '#c7d2fe',
+              color: '#4f46e5',
+            }}
+          >
+            Page {page} / {Math.max(1, Math.ceil(displayRows.length / pageSize))}
+          </Tag>
+          {hasActiveFilter && (
+            <Tag
+              style={{
+                borderRadius: 99,
+                padding: '4px 12px',
+                fontSize: 12.5,
+                fontWeight: 600,
+                background: '#fef3c7',
+                borderColor: '#fde68a',
+                color: '#92400e',
+              }}
+            >
+              Filtered: {displayRows.length}
+            </Tag>
+          )}
+        </Space>
+      </div>
+
+      <GridTable<AuditLogRecord>
+        columns={columns}
+        rows={pagedRows}
+        rowKey="id"
+        loading={loading}
+        error={error}
+        serverSide
+        currentPage={page}
+        pageSize={pageSize}
+        total={displayRows.length}
+        onPageChange={handlePageChange}
+        minWidth={1900}
+        toolbar={filterBar}
+        onRowClick={(row) => setSelectedRow(row)}
+        emptyText={
+          hasActiveFilter
+            ? 'No records match your filters'
+            : 'No audit logs found'
+        }
+      />
+
+      <AuditLogDrawer
+        open={Boolean(selectedRow)}
+        record={selectedRow}
+        onClose={() => setSelectedRow(null)}
+      />
+    </div>
+  );
+}
