@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+        import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Avatar,
   Button,
@@ -34,6 +34,27 @@ import AuditLogDrawer, {
 const { RangePicker } = DatePicker;
 const { Text } = Typography;
 
+// Screenshots ke according fixed options
+const ACTION_OPTIONS = [
+  { label: 'Insert', value: 'Insert' },
+  { label: 'Update', value: 'Update' },
+  { label: 'Delete', value: 'Delete' },
+];
+
+const STATUS_OPTIONS = [
+  { label: 'Success', value: 'Success' },
+  { label: 'Failed', value: 'Failed' },
+];
+
+const OBJECT_TYPE_OPTIONS = [
+  { label: 'Table', value: 'Table' },
+];
+
+const OBJECT_NAME_OPTIONS = [
+  { label: 'platform.Project', value: 'platform.Project' },
+  { label: 'forms.FieldType', value: 'forms.FieldType' },
+];
+
 export default function AuditLogsPage() {
   const [rows, setRows] = useState<AuditLogRecord[]>([]);
   const [totalFromApi, setTotalFromApi] = useState(0);
@@ -41,36 +62,45 @@ export default function AuditLogsPage() {
   const [error, setError] = useState('');
   const [selectedRow, setSelectedRow] = useState<AuditLogRecord | null>(null);
 
-  // Client-side pagination (API me pageNumber/pageSize nahi bhejenge)
+  // Client-side pagination (API me pageNumber/pageSize nahi jayega)
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(100);
 
-  // Filters (har change par API hit)
+  // Filters
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [actionFilter, setActionFilter] = useState<string | undefined>();
   const [statusFilter, setStatusFilter] = useState<string | undefined>();
   const [objectTypeFilter, setObjectTypeFilter] = useState<string | undefined>();
-  const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(
-    null,
-  );
+  const [objectNameFilter, setObjectNameFilter] = useState<string | undefined>();
+  const [performedByFilter, setPerformedByFilter] = useState('');
+  const [debouncedPerformedBy, setDebouncedPerformedBy] = useState('');
+  const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
 
-  // Search debounce (400ms) — select/date changes immediate hit karte hain
+  // Debounce search
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchText), 400);
     return () => clearTimeout(t);
   }, [searchText]);
 
-  // API call: sirf filter params, koi pageNumber/pageSize nahi
+  // Debounce performedBy
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedPerformedBy(performedByFilter), 400);
+    return () => clearTimeout(t);
+  }, [performedByFilter]);
+
+  // API call: sirf filter params, NO pageNumber/pageSize
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
       const params = new URLSearchParams();
       if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
-      if (actionFilter) params.set('actionType', actionFilter);
-      if (statusFilter) params.set('status', statusFilter);
-      if (objectTypeFilter) params.set('objectType', objectTypeFilter);
+      if (actionFilter) params.set('actionTypeName', actionFilter);
+      if (statusFilter) params.set('statusName', statusFilter);
+      if (objectTypeFilter) params.set('objectTypeName', objectTypeFilter);
+      if (objectNameFilter) params.set('objectName', objectNameFilter);
+      if (debouncedPerformedBy.trim()) params.set('performedBy', debouncedPerformedBy.trim());
       if (dateRange?.[0]) params.set('fromDate', dateRange[0].format('YYYY-MM-DD'));
       if (dateRange?.[1]) params.set('toDate', dateRange[1].format('YYYY-MM-DD'));
 
@@ -83,7 +113,7 @@ export default function AuditLogsPage() {
 
       setRows(data.auditList ?? []);
       setTotalFromApi(data.auditRecordCount ?? data.auditList?.length ?? 0);
-      setPage(1); // har filter hit ke baad page 1 par
+      setPage(1);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -94,6 +124,8 @@ export default function AuditLogsPage() {
     actionFilter,
     statusFilter,
     objectTypeFilter,
+    objectNameFilter,
+    debouncedPerformedBy,
     dateRange,
   ]);
 
@@ -101,9 +133,11 @@ export default function AuditLogsPage() {
     void load();
   }, [load]);
 
-  // Fallback local filter (agar backend query params ignore kare)
+  // Local filter (backend query params ignore kare tab bhi kaam kare)
   const displayRows = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
+    const pb = debouncedPerformedBy.trim().toLowerCase();
+
     return rows.filter((row) => {
       if (q) {
         const haystack = [
@@ -125,52 +159,62 @@ export default function AuditLogsPage() {
           .toLowerCase();
         if (!haystack.includes(q)) return false;
       }
-      if (actionFilter && row.actionTypeName !== actionFilter) return false;
-      if (statusFilter && row.statusName !== statusFilter) return false;
+
+      if (pb) {
+        if (!(row.performedBy ?? '').toLowerCase().includes(pb)) return false;
+      }
+
+      if (actionFilter) {
+        const actionMatch =
+          row.actionTypeName === actionFilter ||
+          (actionFilter === 'Insert' && row.actionType === 1) ||
+          (actionFilter === 'Update' && row.actionType === 2) ||
+          (actionFilter === 'Delete' && row.actionType === 3);
+        if (!actionMatch) return false;
+      }
+
+      if (statusFilter) {
+        const statusMatch =
+          row.statusName === statusFilter ||
+          (statusFilter === 'Success' && row.status === 1);
+        if (!statusMatch) return false;
+      }
+
       if (objectTypeFilter && row.objectTypeName !== objectTypeFilter) return false;
+      if (objectNameFilter && row.objectName !== objectNameFilter) return false;
+
       if (dateRange && (dateRange[0] || dateRange[1]) && row.createdAt) {
         const created = dayjs(row.createdAt);
         if (dateRange[0] && created.isBefore(dateRange[0].startOf('day'))) return false;
         if (dateRange[1] && created.isAfter(dateRange[1].endOf('day'))) return false;
       }
+
       return true;
     });
   }, [
     rows,
     debouncedSearch,
+    debouncedPerformedBy,
     actionFilter,
     statusFilter,
     objectTypeFilter,
+    objectNameFilter,
     dateRange,
   ]);
 
-  // Client-side slicing: 119 records -> page 1: 100, page 2: 19
+  // Client-side slicing: 119 -> page 1: 100, page 2: 19
   const pagedRows = useMemo(() => {
     const start = (page - 1) * pageSize;
     return displayRows.slice(start, start + pageSize);
   }, [displayRows, page, pageSize]);
-
-  // Dropdown options (current returned data se)
-  const actionOptions = useMemo(() => {
-    const set = new Set(rows.map((r) => r.actionTypeName).filter(Boolean));
-    return Array.from(set).map((v) => ({ label: String(v), value: String(v) }));
-  }, [rows]);
-
-  const statusOptions = useMemo(() => {
-    const set = new Set(rows.map((r) => r.statusName).filter(Boolean));
-    return Array.from(set).map((v) => ({ label: String(v), value: String(v) }));
-  }, [rows]);
-
-  const objectTypeOptions = useMemo(() => {
-    const set = new Set(rows.map((r) => r.objectTypeName).filter(Boolean));
-    return Array.from(set).map((v) => ({ label: String(v), value: String(v) }));
-  }, [rows]);
 
   const hasActiveFilter =
     Boolean(searchText) ||
     Boolean(actionFilter) ||
     Boolean(statusFilter) ||
     Boolean(objectTypeFilter) ||
+    Boolean(objectNameFilter) ||
+    Boolean(performedByFilter) ||
     Boolean(dateRange?.[0] || dateRange?.[1]);
 
   function resetFilters() {
@@ -178,10 +222,12 @@ export default function AuditLogsPage() {
     setActionFilter(undefined);
     setStatusFilter(undefined);
     setObjectTypeFilter(undefined);
+    setObjectNameFilter(undefined);
+    setPerformedByFilter('');
     setDateRange(null);
   }
 
-  // Pagination change par API hit nahi — sirf local page state update
+  // Pagination change par API hit nahi
   function handlePageChange(nextPage: number, nextSize: number) {
     if (nextSize !== pageSize) {
       setPageSize(nextSize);
@@ -371,42 +417,64 @@ export default function AuditLogsPage() {
         <Input
           allowClear
           prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
-          placeholder="Search (hits API)..."
+          placeholder="Search object, user, correlation ID..."
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
-          style={{ width: 280 }}
+          style={{ width: 260 }}
         />
+
         <Select
           allowClear
           placeholder="Action"
           value={actionFilter}
           onChange={setActionFilter}
-          options={actionOptions}
-          style={{ width: 130 }}
+          options={ACTION_OPTIONS}
+          style={{ width: 120 }}
         />
+
         <Select
           allowClear
           placeholder="Status"
           value={statusFilter}
           onChange={setStatusFilter}
-          options={statusOptions}
-          style={{ width: 130 }}
+          options={STATUS_OPTIONS}
+          style={{ width: 120 }}
         />
+
         <Select
           allowClear
           placeholder="Object Type"
           value={objectTypeFilter}
           onChange={setObjectTypeFilter}
-          options={objectTypeOptions}
-          style={{ width: 145 }}
+          options={OBJECT_TYPE_OPTIONS}
+          style={{ width: 130 }}
         />
+
+        <Select
+          allowClear
+          placeholder="Object Name"
+          value={objectNameFilter}
+          onChange={setObjectNameFilter}
+          options={OBJECT_NAME_OPTIONS}
+          style={{ width: 180 }}
+        />
+
+        <Input
+          allowClear
+          placeholder="Performed By (e.g. Irfan Sajwani)"
+          value={performedByFilter}
+          onChange={(e) => setPerformedByFilter(e.target.value)}
+          style={{ width: 210 }}
+        />
+
         <RangePicker
           value={dateRange}
           onChange={(val) =>
             setDateRange(val as [Dayjs | null, Dayjs | null] | null)
           }
-          style={{ width: 250 }}
+          style={{ width: 240 }}
         />
+
         {hasActiveFilter && (
           <Button icon={<ClearOutlined />} onClick={resetFilters}>
             Reset
@@ -426,7 +494,7 @@ export default function AuditLogsPage() {
 
   return (
     <div style={{ padding: '4px 0' }}>
-      {/* Header Banner */}
+      {/* Header */}
       <div
         style={{
           display: 'flex',
