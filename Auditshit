@@ -1,0 +1,1202 @@
+Yeh raha complete code, saari files ek saath (Red/Blue theme: Blue theme #4f46e5 / #eef2ff rakha hai, server-side pagination + local filter + alag Drawer).
+
+---
+
+1. src/components/GridTable.css
+
+```css
+:root {
+  --gt-bg: #ffffff;
+  --gt-surface: #f8fafc;
+  --gt-surface-hover: #f1f5f9;
+  --gt-border: #e2e8f0;
+  --gt-text: #0f172a;
+  --gt-text-muted: #64748b;
+  --gt-primary: #4f46e5;
+  --gt-radius: 12px;
+}
+
+.grid-table-wrapper {
+  position: relative;
+  background: var(--gt-bg);
+  border: 1px solid var(--gt-border);
+  border-radius: var(--gt-radius);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+
+.grid-table-toolbar {
+  padding: 14px 16px;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border-bottom: 1px solid var(--gt-border);
+}
+
+.grid-table-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+}
+
+.grid-table-scroll {
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.grid-table-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+.grid-table-scroll::-webkit-scrollbar-track {
+  background: #f8fafc;
+}
+.grid-table-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 99px;
+}
+.grid-table-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+.grid-table-header,
+.grid-table-row {
+  display: grid;
+  align-items: center;
+  border-bottom: 1px solid var(--gt-border);
+}
+
+.grid-table-header {
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  border-bottom: 2px solid #e2e8f0;
+}
+
+.grid-table-header-cell {
+  padding: 12px 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #475569;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grid-table-row {
+  background: #ffffff;
+  transition: background-color 0.15s ease;
+}
+
+.grid-table-row:nth-child(even) {
+  background: #fcfdfe;
+}
+
+.grid-table-row:hover {
+  background: #f1f5f9;
+}
+
+.grid-table-row.clickable {
+  cursor: pointer;
+}
+
+.grid-table-cell {
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--gt-text);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.grid-table-empty {
+  padding: 48px 24px;
+  text-align: center;
+}
+
+.grid-table-pagination {
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f8fafc;
+  border-top: 1px solid var(--gt-border);
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.grid-table-pagination-info {
+  font-size: 12.5px;
+  color: var(--gt-text-muted);
+  font-weight: 500;
+}
+
+/* Audit Log Cell Styles — Blue Theme */
+.cell-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  background: #f1f5f9;
+  color: #334155;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+}
+
+.cell-id {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-weight: 700;
+  font-size: 12px;
+  color: #4f46e5;
+  background: #eef2ff;
+  padding: 2px 8px;
+  border-radius: 99px;
+}
+
+.cell-object-type {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #0369a1;
+  background: #e0f2fe;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.cell-object-name {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell-json-preview {
+  max-width: 100%;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 11.5px;
+  color: #475569;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color 0.15s, background 0.15s;
+}
+.cell-json-preview:hover {
+  border-color: #818cf8;
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.cell-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 99px;
+}
+.cell-status.success {
+  background: #dcfce7;
+  color: #166534;
+}
+.cell-status.failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.cell-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.cell-user {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  color: #1e293b;
+}
+
+.cell-date-main {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #0f172a;
+}
+.cell-date-sub {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.json-panel {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 10px;
+  padding: 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow: auto;
+  max-height: 360px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+}
+```
+
+---
+
+2. src/components/GridTable.tsx
+
+```tsx
+import React, { useMemo, useState } from 'react';
+import { Alert, Empty, Pagination, Spin } from 'antd';
+import './GridTable.css';
+
+export interface GridColumn<T = any> {
+  key: string;
+  title: string;
+  width?: string;
+  align?: 'left' | 'center' | 'right';
+  render?: (value: any, row: T) => React.ReactNode;
+}
+
+export interface GridTableProps<T = any> {
+  columns: GridColumn<T>[];
+  rows: T[];
+  rowKey: keyof T | ((row: T) => string | number);
+  loading?: boolean;
+  error?: string;
+  emptyText?: string;
+  pageSize?: number;
+  total?: number;
+  serverSide?: boolean;
+  currentPage?: number;
+  onPageChange?: (page: number, pageSize: number) => void;
+  onRowClick?: (row: T) => void;
+  minWidth?: number;
+  toolbar?: React.ReactNode;
+}
+
+export function GridTable<T = any>({
+  columns,
+  rows,
+  rowKey,
+  loading = false,
+  error,
+  emptyText = 'No records found',
+  pageSize = 20,
+  total,
+  serverSide = false,
+  currentPage,
+  onPageChange,
+  onRowClick,
+  minWidth = 1200,
+  toolbar,
+}: GridTableProps<T>) {
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(pageSize);
+
+  const effectivePage = serverSide ? currentPage ?? 1 : page;
+  const effectiveSize = serverSide ? pageSize : size;
+
+  const templateColumns = columns
+    .map((c) => c.width ?? 'minmax(120px, 1fr)')
+    .join(' ');
+
+  const pagedRows = useMemo(() => {
+    if (serverSide) return rows;
+    const start = (page - 1) * size;
+    return rows.slice(start, start + size);
+  }, [rows, page, size, serverSide]);
+
+  const totalCount = total ?? rows.length;
+
+  function handlePageChange(nextPage: number, nextSize: number) {
+    if (serverSide) {
+      onPageChange?.(nextPage, nextSize);
+      return;
+    }
+    const sizeChanged = nextSize !== size;
+    const targetPage = sizeChanged ? 1 : nextPage;
+    setSize(nextSize);
+    setPage(targetPage);
+    onPageChange?.(targetPage, nextSize);
+  }
+
+  function getRowKey(row: T, index: number): string | number {
+    if (typeof rowKey === 'function') return rowKey(row);
+    const val = (row as any)[rowKey];
+    return val != null ? String(val) : index;
+  }
+
+  if (error) {
+    return (
+      <Alert
+        type="error"
+        message="Failed to load data"
+        description={error}
+        showIcon
+        style={{ borderRadius: 12 }}
+      />
+    );
+  }
+
+  const rangeStart =
+    totalCount === 0 ? 0 : (effectivePage - 1) * effectiveSize + 1;
+  const rangeEnd = Math.min(effectivePage * effectiveSize, totalCount);
+
+  return (
+    <div className="grid-table-wrapper">
+      {toolbar && <div className="grid-table-toolbar">{toolbar}</div>}
+
+      {loading && (
+        <div className="grid-table-overlay">
+          <Spin size="large" />
+        </div>
+      )}
+
+      <div className="grid-table-scroll">
+        <div
+          className="grid-table-header"
+          style={{ gridTemplateColumns: templateColumns, minWidth }}
+        >
+          {columns.map((col) => (
+            <div
+              key={col.key}
+              className="grid-table-header-cell"
+              style={{ textAlign: col.align ?? 'left' }}
+              title={col.title}
+            >
+              {col.title}
+            </div>
+          ))}
+        </div>
+
+        {pagedRows.length === 0 ? (
+          <div className="grid-table-empty">
+            <Empty description={emptyText} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          </div>
+        ) : (
+          pagedRows.map((row, index) => (
+            <div
+              key={getRowKey(row, index)}
+              className={`grid-table-row${onRowClick ? ' clickable' : ''}`}
+              style={{ gridTemplateColumns: templateColumns, minWidth }}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+            >
+              {columns.map((col) => {
+                const value = (row as any)[col.key];
+                return (
+                  <div
+                    key={col.key}
+                    className="grid-table-cell"
+                    style={{
+                      justifyContent:
+                        col.align === 'center'
+                          ? 'center'
+                          : col.align === 'right'
+                          ? 'flex-end'
+                          : 'flex-start',
+                    }}
+                  >
+                    {col.render
+                      ? col.render(value, row)
+                      : value != null && value !== ''
+                      ? String(value)
+                      : <span style={{ color: '#cbd5e1' }}>—</span>}
+                  </div>
+                );
+              })}
+            </div>
+          ))
+        )}
+      </div>
+
+      {totalCount > 0 && (
+        <div className="grid-table-pagination">
+          <span className="grid-table-pagination-info">
+            Showing <strong>{rangeStart}</strong>–<strong>{rangeEnd}</strong> of{' '}
+            <strong>{totalCount}</strong> records
+          </span>
+          <Pagination
+            current={effectivePage}
+            pageSize={effectiveSize}
+            total={totalCount}
+            onChange={handlePageChange}
+            showSizeChanger
+            pageSizeOptions={[10, 20, 50, 100]}
+            size="small"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+```
+
+---
+
+3. src/features/audit-logs/AuditLogDrawer.tsx
+
+```tsx
+import { Descriptions, Drawer, Space, Tag, Typography } from 'antd';
+import {
+  CheckCircleFilled,
+  ClockCircleOutlined,
+  CloseCircleFilled,
+  DeleteOutlined,
+  EditOutlined,
+  PlusOutlined,
+} from '@ant-design/icons';
+import dayjs from 'dayjs';
+
+const { Text } = Typography;
+
+/* ---------------- Shared Types ---------------- */
+
+export interface AuditLogRecord {
+  id: number;
+  objectType?: number;
+  objectTypeName?: string;
+  objectName?: string;
+  recordId?: string;
+  actionType?: number;
+  actionTypeName?: string;
+  oldData?: string | null;
+  newData?: string | null;
+  status?: number;
+  statusName?: string;
+  message?: string | null;
+  correlationId?: string;
+  performedBy?: string;
+  createdAt?: string;
+  IP_Address?: string;
+}
+
+export interface AuditLogResponse {
+  auditRecordCount: number;
+  auditList: AuditLogRecord[];
+}
+
+/* ---------------- Shared Helpers ---------------- */
+
+export function prettyJson(value?: string | null): string {
+  if (!value) return '—';
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2);
+  } catch {
+    return value;
+  }
+}
+
+export function formatRelative(dateStr?: string): string {
+  if (!dateStr) return '';
+  const target = dayjs(dateStr);
+  if (!target.isValid()) return '';
+  const now = dayjs();
+  const diffSec = now.diff(target, 'second');
+
+  if (diffSec < 60) return 'just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return `${diffDay}d ago`;
+  const diffMonth = Math.floor(diffDay / 30);
+  if (diffMonth < 12) return `${diffMonth}mo ago`;
+  return `${Math.floor(diffMonth / 12)}y ago`;
+}
+
+export function getActionTag(action?: string) {
+  const a = (action ?? '').toLowerCase();
+  if (a.includes('insert') || a.includes('create')) {
+    return (
+      <Tag
+        icon={<PlusOutlined />}
+        color="success"
+        style={{ borderRadius: 99, fontWeight: 600 }}
+      >
+        {action}
+      </Tag>
+    );
+  }
+  if (a.includes('update')) {
+    return (
+      <Tag
+        icon={<EditOutlined />}
+        color="processing"
+        style={{ borderRadius: 99, fontWeight: 600 }}
+      >
+        {action}
+      </Tag>
+    );
+  }
+  if (a.includes('delete') || a.includes('remove')) {
+    return (
+      <Tag
+        icon={<DeleteOutlined />}
+        color="error"
+        style={{ borderRadius: 99, fontWeight: 600 }}
+      >
+        {action}
+      </Tag>
+    );
+  }
+  return <Tag style={{ borderRadius: 99 }}>{action ?? '—'}</Tag>;
+}
+
+export function getStatusBadge(status?: string) {
+  const s = (status ?? '').toLowerCase();
+  const isSuccess = s === 'success' || s === 'ok';
+  return (
+    <span className={`cell-status ${isSuccess ? 'success' : 'failed'}`}>
+      <span className="cell-status-dot" />
+      {isSuccess ? <CheckCircleFilled /> : <CloseCircleFilled />}
+      {status ?? 'Unknown'}
+    </span>
+  );
+}
+
+/* ---------------- Drawer Component ---------------- */
+
+interface AuditLogDrawerProps {
+  open: boolean;
+  record: AuditLogRecord | null;
+  onClose: () => void;
+}
+
+export default function AuditLogDrawer({
+  open,
+  record,
+  onClose,
+}: AuditLogDrawerProps) {
+  return (
+    <Drawer
+      title={
+        record ? (
+          <Space>
+            <span>Audit Record #{record.id}</span>
+            {getStatusBadge(record.statusName)}
+          </Space>
+        ) : (
+          'Audit Record'
+        )
+      }
+      width={640}
+      open={open}
+      onClose={onClose}
+      destroyOnClose
+    >
+      {record && (
+        <>
+          <Descriptions
+            column={2}
+            size="small"
+            bordered
+            style={{ marginBottom: 16 }}
+          >
+            <Descriptions.Item label="Object Type">
+              {record.objectTypeName ?? '—'}
+            </Descriptions.Item>
+            <Descriptions.Item label="Object Name">
+              {record.objectName ?? '—'}
+            </Descriptions.Item>
+            <Descriptions.Item label="Record ID">
+              {record.recordId ?? '—'}
+            </Descriptions.Item>
+            <Descriptions.Item label="Action">
+              {getActionTag(record.actionTypeName)}
+            </Descriptions.Item>
+            <Descriptions.Item label="Performed By">
+              {record.performedBy ?? '—'}
+            </Descriptions.Item>
+            <Descriptions.Item label="IP Address">
+              {record.IP_Address ?? '—'}
+            </Descriptions.Item>
+            <Descriptions.Item label="Created At" span={2}>
+              <ClockCircleOutlined style={{ marginRight: 6, color: '#64748b' }} />
+              {record.createdAt
+                ? dayjs(record.createdAt).format('DD MMM YYYY, HH:mm:ss')
+                : '—'}
+            </Descriptions.Item>
+            <Descriptions.Item label="Correlation ID" span={2}>
+              {record.correlationId ? (
+                <Text copyable>{record.correlationId}</Text>
+              ) : (
+                '—'
+              )}
+            </Descriptions.Item>
+            <Descriptions.Item label="Message" span={2}>
+              {record.message ?? '—'}
+            </Descriptions.Item>
+          </Descriptions>
+
+          <div style={{ fontWeight: 700, marginBottom: 6, color: '#0f172a' }}>
+            Old Data
+          </div>
+          <pre className="json-panel" style={{ marginBottom: 16 }}>
+            {prettyJson(record.oldData)}
+          </pre>
+
+          <div style={{ fontWeight: 700, marginBottom: 6, color: '#0f172a' }}>
+            New Data
+          </div>
+          <pre className="json-panel">{prettyJson(record.newData)}</pre>
+        </>
+      )}
+    </Drawer>
+  );
+}
+```
+
+---
+
+4. src/features/audit-logs/AuditLogsPage.tsx
+
+```tsx
+      import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Avatar,
+  Button,
+  DatePicker,
+  Input,
+  Select,
+  Space,
+  Tag,
+  Tooltip,
+  Typography,
+} from 'antd';
+import {
+  AuditOutlined,
+  ClearOutlined,
+  EyeOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
+import dayjs, { type Dayjs } from 'dayjs';
+import { GridTable, type GridColumn } from '../../components/GridTable';
+import { request, errorText } from '../../api/httpClient';
+import { endpoints } from '../../api/endpoints';
+import AuditLogDrawer, {
+  type AuditLogRecord,
+  type AuditLogResponse,
+  prettyJson,
+  formatRelative,
+  getActionTag,
+  getStatusBadge,
+} from './AuditLogDrawer';
+
+const { RangePicker } = DatePicker;
+const { Text } = Typography;
+
+export default function AuditLogsPage() {
+  const [rows, setRows] = useState<AuditLogRecord[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [selectedRow, setSelectedRow] = useState<AuditLogRecord | null>(null);
+
+  // Server-side pagination state
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+
+  // Local filters (no API hit)
+  const [searchText, setSearchText] = useState('');
+  const [actionFilter, setActionFilter] = useState<string | undefined>();
+  const [statusFilter, setStatusFilter] = useState<string | undefined>();
+  const [objectTypeFilter, setObjectTypeFilter] = useState<string | undefined>();
+  const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(
+    null,
+  );
+
+  // API sirf page / pageSize par depend karti hai
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const params = new URLSearchParams();
+      params.set('pageNumber', String(page));
+      params.set('pageSize', String(pageSize));
+
+      const data = await request<AuditLogResponse>(
+        'GET',
+        `${endpoints.auditLogs.list}?${params.toString()}`,
+      );
+
+      setRows(data.auditList ?? []);
+      setTotal(data.auditRecordCount ?? 0);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [page, pageSize]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Agar backend saare records bhej raha hai (rows.length === total),
+  // to client-side slice: page 1 -> 100, page 2 -> 19 (jaise 119 total)
+  const pageRows = useMemo(() => {
+    if (total > pageSize && rows.length === total) {
+      const start = (page - 1) * pageSize;
+      return rows.slice(start, start + pageSize);
+    }
+    return rows;
+  }, [rows, total, page, pageSize]);
+
+  // Local filter sirf current page ke rows par (API dobara hit nahi hoti)
+  const displayRows = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return pageRows.filter((row) => {
+      if (q) {
+        const haystack = [
+          row.id,
+          row.objectTypeName,
+          row.objectName,
+          row.recordId,
+          row.actionTypeName,
+          row.statusName,
+          row.message,
+          row.correlationId,
+          row.performedBy,
+          row.IP_Address,
+          row.oldData,
+          row.newData,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      if (actionFilter && row.actionTypeName !== actionFilter) return false;
+      if (statusFilter && row.statusName !== statusFilter) return false;
+      if (objectTypeFilter && row.objectTypeName !== objectTypeFilter) return false;
+      if (dateRange && (dateRange[0] || dateRange[1]) && row.createdAt) {
+        const created = dayjs(row.createdAt);
+        if (dateRange[0] && created.isBefore(dateRange[0].startOf('day'))) return false;
+        if (dateRange[1] && created.isAfter(dateRange[1].endOf('day'))) return false;
+      }
+      return true;
+    });
+  }, [
+    pageRows,
+    searchText,
+    actionFilter,
+    statusFilter,
+    objectTypeFilter,
+    dateRange,
+  ]);
+
+  const actionOptions = useMemo(() => {
+    const set = new Set(rows.map((r) => r.actionTypeName).filter(Boolean));
+    return Array.from(set).map((v) => ({ label: String(v), value: String(v) }));
+  }, [rows]);
+
+  const statusOptions = useMemo(() => {
+    const set = new Set(rows.map((r) => r.statusName).filter(Boolean));
+    return Array.from(set).map((v) => ({ label: String(v), value: String(v) }));
+  }, [rows]);
+
+  const objectTypeOptions = useMemo(() => {
+    const set = new Set(rows.map((r) => r.objectTypeName).filter(Boolean));
+    return Array.from(set).map((v) => ({ label: String(v), value: String(v) }));
+  }, [rows]);
+
+  const hasActiveFilter =
+    Boolean(searchText) ||
+    Boolean(actionFilter) ||
+    Boolean(statusFilter) ||
+    Boolean(objectTypeFilter) ||
+    Boolean(dateRange?.[0] || dateRange?.[1]);
+
+  function resetFilters() {
+    setSearchText('');
+    setActionFilter(undefined);
+    setStatusFilter(undefined);
+    setObjectTypeFilter(undefined);
+    setDateRange(null);
+  }
+
+  function handlePageChange(nextPage: number, nextSize: number) {
+    if (nextSize !== pageSize) {
+      setPageSize(nextSize);
+      setPage(1);
+    } else {
+      setPage(nextPage);
+    }
+  }
+
+  const columns: GridColumn<AuditLogRecord>[] = [
+    {
+      key: 'id',
+      title: 'ID',
+      width: '80px',
+      render: (v) => <span className="cell-id">#{v ?? '—'}</span>,
+    },
+    {
+      key: 'objectTypeName',
+      title: 'Object Type',
+      width: '120px',
+      render: (v) => (v ? <span className="cell-object-type">{v}</span> : '—'),
+    },
+    {
+      key: 'objectName',
+      title: 'Object Name',
+      width: '190px',
+      render: (v) => (
+        <Tooltip title={String(v ?? '')}>
+          <span className="cell-object-name">{String(v ?? '—')}</span>
+        </Tooltip>
+      ),
+    },
+    {
+      key: 'recordId',
+      title: 'Record ID',
+      width: '100px',
+      render: (v) => <span className="cell-mono">{v ?? '—'}</span>,
+    },
+    {
+      key: 'actionTypeName',
+      title: 'Action',
+      width: '120px',
+      render: (v) => getActionTag(v),
+    },
+    {
+      key: 'oldData',
+      title: 'Old Data',
+      width: '190px',
+      render: (v) =>
+        v ? (
+          <Tooltip
+            title={
+              <pre style={{ margin: 0, maxHeight: 260, overflow: 'auto', fontSize: 12 }}>
+                {prettyJson(v)}
+              </pre>
+            }
+          >
+            <div className="cell-json-preview">{v}</div>
+          </Tooltip>
+        ) : (
+          <span style={{ color: '#cbd5e1' }}>—</span>
+        ),
+    },
+    {
+      key: 'newData',
+      title: 'New Data',
+      width: '190px',
+      render: (v) =>
+        v ? (
+          <Tooltip
+            title={
+              <pre style={{ margin: 0, maxHeight: 260, overflow: 'auto', fontSize: 12 }}>
+                {prettyJson(v)}
+              </pre>
+            }
+          >
+            <div className="cell-json-preview">{v}</div>
+          </Tooltip>
+        ) : (
+          <span style={{ color: '#cbd5e1' }}>—</span>
+        ),
+    },
+    {
+      key: 'statusName',
+      title: 'Status',
+      width: '120px',
+      render: (v) => getStatusBadge(v),
+    },
+    {
+      key: 'message',
+      title: 'Message',
+      width: '150px',
+      render: (v) =>
+        v ? (
+          <Tooltip title={String(v)}>
+            <Text ellipsis style={{ maxWidth: 140 }}>
+              {String(v)}
+            </Text>
+          </Tooltip>
+        ) : (
+          <span style={{ color: '#cbd5e1' }}>—</span>
+        ),
+    },
+    {
+      key: 'correlationId',
+      title: 'Correlation ID',
+      width: '210px',
+      render: (v) =>
+        v ? (
+          <Text
+            className="cell-mono"
+            copyable={{ text: String(v), tooltips: ['Copy', 'Copied!'] }}
+          >
+            {String(v)}
+          </Text>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      key: 'performedBy',
+      title: 'Performed By',
+      width: '160px',
+      render: (v) =>
+        v ? (
+          <span className="cell-user">
+            <Avatar
+              size={22}
+              icon={<UserOutlined />}
+              style={{ backgroundColor: '#6366f1' }}
+            />
+            {String(v)}
+          </span>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      key: 'createdAt',
+      title: 'Created At',
+      width: '175px',
+      render: (v) =>
+        v ? (
+          <div>
+            <div className="cell-date-main">
+              {dayjs(String(v)).format('DD MMM YYYY, HH:mm:ss')}
+            </div>
+            <div className="cell-date-sub">{formatRelative(String(v))}</div>
+          </div>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      key: 'IP_Address',
+      title: 'IP Address',
+      width: '120px',
+      render: (v) => <span className="cell-mono">{v || '—'}</span>,
+    },
+    {
+      key: 'actions',
+      title: '',
+      width: '60px',
+      align: 'center',
+      render: (_v, row) => (
+        <Button
+          type="text"
+          size="small"
+          icon={<EyeOutlined />}
+          style={{ color: '#4f46e5' }}
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedRow(row);
+          }}
+        />
+      ),
+    },
+  ];
+
+  const filterBar = (
+    <Space
+      wrap
+      size={[8, 8]}
+      style={{ width: '100%', justifyContent: 'space-between' }}
+    >
+      <Space wrap size={[8, 8]}>
+        <Input
+          allowClear
+          prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+          placeholder="Search on current page..."
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          style={{ width: 280 }}
+        />
+        <Select
+          allowClear
+          placeholder="Action"
+          value={actionFilter}
+          onChange={setActionFilter}
+          options={actionOptions}
+          style={{ width: 130 }}
+        />
+        <Select
+          allowClear
+          placeholder="Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={statusOptions}
+          style={{ width: 130 }}
+        />
+        <Select
+          allowClear
+          placeholder="Object Type"
+          value={objectTypeFilter}
+          onChange={setObjectTypeFilter}
+          options={objectTypeOptions}
+          style={{ width: 145 }}
+        />
+        <RangePicker
+          value={dateRange}
+          onChange={(val) =>
+            setDateRange(val as [Dayjs | null, Dayjs | null] | null)
+          }
+          style={{ width: 250 }}
+        />
+        {hasActiveFilter && (
+          <Button icon={<ClearOutlined />} onClick={resetFilters}>
+            Reset
+          </Button>
+        )}
+      </Space>
+
+      <Button
+        icon={<ReloadOutlined />}
+        onClick={() => void load()}
+        loading={loading}
+      >
+        Refresh
+      </Button>
+    </Space>
+  );
+
+  return (
+    <div style={{ padding: '4px 0' }}>
+      {/* Header Banner */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 12,
+          padding: '16px 20px',
+          marginBottom: 16,
+          borderRadius: 14,
+          background:
+            'linear-gradient(135deg, #eef2ff 0%, #f8fafc 60%, #ffffff 100%)',
+          border: '1px solid #e2e8f0',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div
+            style={{
+              width: 42,
+              height: 42,
+              borderRadius: 12,
+              background: '#4f46e5',
+              color: '#fff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 20,
+              boxShadow: '0 4px 12px rgba(79, 70, 229, 0.28)',
+            }}
+          >
+            <AuditOutlined />
+          </div>
+          <div>
+            <div style={{ fontSize: 18, fontWeight: 700, color: '#0f172a' }}>
+              Audit Logs
+            </div>
+            <div style={{ fontSize: 12.5, color: '#64748b' }}>
+              Track all platform insert, update, and delete activities
+            </div>
+          </div>
+        </div>
+
+        <Space size={10} wrap>
+          <Tag
+            style={{
+              borderRadius: 99,
+              padding: '4px 12px',
+              fontSize: 12.5,
+              fontWeight: 600,
+              background: '#ffffff',
+              borderColor: '#cbd5e1',
+            }}
+          >
+            Total: {total}
+          </Tag>
+          <Tag
+            style={{
+              borderRadius: 99,
+              padding: '4px 12px',
+              fontSize: 12.5,
+              fontWeight: 600,
+              background: '#eef2ff',
+              borderColor: '#c7d2fe',
+              color: '#4f46e5',
+            }}
+          >
+            Page {page} / {Math.max(1, Math.ceil(total / pageSize))}
+          </Tag>
+          {hasActiveFilter && (
+            <Tag
+              style={{
+                borderRadius: 99,
+                padding: '4px 12px',
+                fontSize: 12.5,
+                fontWeight: 600,
+                background: '#fef3c7',
+                borderColor: '#fde68a',
+                color: '#92400e',
+              }}
+            >
+              Filtered: {displayRows.length} on this page
+            </Tag>
+          )}
+        </Space>
+      </div>
+
+      <GridTable<AuditLogRecord>
+        columns={columns}
+        rows={displayRows}
+        rowKey="id"
+        loading={loading}
+        error={error}
+        serverSide
+        currentPage={page}
+        pageSize={pageSize}
+        total={total}
+        onPageChange={handlePageChange}
+        minWidth={1900}
+        toolbar={filterBar}
+        onRowClick={(row) => setSelectedRow(row)}
+        emptyText={
+          hasActiveFilter
+            ? 'No records match your filters on this page'
+            : 'No audit logs found'
+        }
+      />
+
+      <AuditLogDrawer
+        open={Boolean(selectedRow)}
+        record={selectedRow}
+        onClose={() => setSelectedRow(null)}
+      />
+    </div>
+  );
+}
