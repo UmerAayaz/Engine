@@ -522,25 +522,63 @@ function prettyJson(value?: string | null): string {
   }
 }
 
+// Custom relative time helper (no dayjs plugin needed)
+function formatRelative(dateStr?: string): string {
+  if (!dateStr) return '';
+  const target = dayjs(dateStr);
+  if (!target.isValid()) return '';
+  const now = dayjs();
+  const diffSec = now.diff(target, 'second');
+
+  if (diffSec < 0) return 'just now';
+  if (diffSec < 60) return 'just now';
+
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return `${diffDay}d ago`;
+
+  const diffMonth = Math.floor(diffDay / 30);
+  if (diffMonth < 12) return `${diffMonth}mo ago`;
+
+  return `${Math.floor(diffMonth / 12)}y ago`;
+}
+
 function getActionTag(action?: string) {
   const a = (action ?? '').toLowerCase();
   if (a.includes('insert') || a.includes('create')) {
     return (
-      <Tag icon={<PlusOutlined />} color="success" style={{ borderRadius: 99, fontWeight: 600 }}>
+      <Tag
+        icon={<PlusOutlined />}
+        color="success"
+        style={{ borderRadius: 99, fontWeight: 600 }}
+      >
         {action}
       </Tag>
     );
   }
   if (a.includes('update')) {
     return (
-      <Tag icon={<EditOutlined />} color="processing" style={{ borderRadius: 99, fontWeight: 600 }}>
+      <Tag
+        icon={<EditOutlined />}
+        color="processing"
+        style={{ borderRadius: 99, fontWeight: 600 }}
+      >
         {action}
       </Tag>
     );
   }
   if (a.includes('delete') || a.includes('remove')) {
     return (
-      <Tag icon={<DeleteOutlined />} color="error" style={{ borderRadius: 99, fontWeight: 600 }}>
+      <Tag
+        icon={<DeleteOutlined />}
+        color="error"
+        style={{ borderRadius: 99, fontWeight: 600 }}
+      >
         {action}
       </Tag>
     );
@@ -567,7 +605,6 @@ export default function AuditLogsPage() {
   const [error, setError] = useState('');
   const [selectedRow, setSelectedRow] = useState<AuditLogRecord | null>(null);
 
-  // Filters
   const [searchText, setSearchText] = useState('');
   const [actionFilter, setActionFilter] = useState<string | undefined>();
   const [statusFilter, setStatusFilter] = useState<string | undefined>();
@@ -595,7 +632,6 @@ export default function AuditLogsPage() {
     void load();
   }, [load]);
 
-  // Dynamic filter options
   const actionOptions = useMemo(() => {
     const set = new Set(rows.map((r) => r.actionTypeName).filter(Boolean));
     return Array.from(set).map((v) => ({ label: String(v), value: String(v) }));
@@ -646,9 +682,10 @@ export default function AuditLogsPage() {
     });
   }, [rows, searchText, actionFilter, statusFilter, objectTypeFilter, dateRange]);
 
-  // Quick stats
   const stats = useMemo(() => {
-    const successCount = rows.filter((r) => (r.statusName ?? '').toLowerCase() === 'success').length;
+    const successCount = rows.filter(
+      (r) => (r.statusName ?? '').toLowerCase() === 'success',
+    ).length;
     const failedCount = rows.length - successCount;
     return {
       total: total || rows.length,
@@ -758,7 +795,9 @@ export default function AuditLogsPage() {
       render: (v) =>
         v ? (
           <Tooltip title={String(v)}>
-            <Text ellipsis style={{ maxWidth: 140 }}>{String(v)}</Text>
+            <Text ellipsis style={{ maxWidth: 140 }}>
+              {String(v)}
+            </Text>
           </Tooltip>
         ) : (
           <span style={{ color: '#cbd5e1' }}>—</span>
@@ -787,7 +826,11 @@ export default function AuditLogsPage() {
       render: (v) =>
         v ? (
           <span className="cell-user">
-            <Avatar size={22} icon={<UserOutlined />} style={{ backgroundColor: '#6366f1' }} />
+            <Avatar
+              size={22}
+              icon={<UserOutlined />}
+              style={{ backgroundColor: '#6366f1' }}
+            />
             {String(v)}
           </span>
         ) : (
@@ -804,7 +847,7 @@ export default function AuditLogsPage() {
             <div className="cell-date-main">
               {dayjs(String(v)).format('DD MMM YYYY, HH:mm:ss')}
             </div>
-            <div className="cell-date-sub">{dayjs(String(v)).fromNow?.() ?? ''}</div>
+            <div className="cell-date-sub">{formatRelative(String(v))}</div>
           </div>
         ) : (
           '—'
@@ -836,7 +879,11 @@ export default function AuditLogsPage() {
   ];
 
   const filterBar = (
-    <Space wrap size={[8, 8]} style={{ width: '100%', justifyContent: 'space-between' }}>
+    <Space
+      wrap
+      size={[8, 8]}
+      style={{ width: '100%', justifyContent: 'space-between' }}
+    >
       <Space wrap size={[8, 8]}>
         <Input
           allowClear
@@ -894,7 +941,6 @@ export default function AuditLogsPage() {
 
   return (
     <div style={{ padding: '4px 0' }}>
-      {/* Page Header Banner */}
       <div
         style={{
           display: 'flex',
@@ -905,7 +951,8 @@ export default function AuditLogsPage() {
           padding: '16px 20px',
           marginBottom: 16,
           borderRadius: 14,
-          background: 'linear-gradient(135deg, #eef2ff 0%, #f8fafc 60%, #ffffff 100%)',
+          background:
+            'linear-gradient(135deg, #eef2ff 0%, #f8fafc 60%, #ffffff 100%)',
           border: '1px solid #e2e8f0',
         }}
       >
@@ -984,7 +1031,6 @@ export default function AuditLogsPage() {
         }
       />
 
-      {/* Detail Drawer */}
       <Drawer
         title={
           selectedRow ? (
@@ -1054,9 +1100,7 @@ export default function AuditLogsPage() {
             <div style={{ fontWeight: 700, marginBottom: 6, color: '#0f172a' }}>
               New Data
             </div>
-            <pre className="json-panel">
-              {prettyJson(selectedRow.newData)}
-            </pre>
+            <pre className="json-panel">{prettyJson(selectedRow.newData)}</pre>
           </>
         )}
       </Drawer>
