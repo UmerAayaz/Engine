@@ -1,0 +1,484 @@
+Yeh raha pura code ek sath — GridTable component, CSS, Audit Logs page, aur endpoints/navigation/router ke snippets. Bas file paths ke hisaab se copy-paste karein.
+
+---
+
+1. src/components/GridTable.tsx (naya file)
+
+```tsx
+import React, { useMemo, useState } from 'react';
+import { Alert, Empty, Pagination, Spin } from 'antd';
+import './GridTable.css';
+
+export interface GridColumn<T = any> {
+  key: string;
+  title: string;
+  width?: string; // e.g. '80px' | '200px' | '1fr'
+  align?: 'left' | 'center' | 'right';
+  render?: (value: any, row: T) => React.ReactNode;
+}
+
+export interface GridTableProps<T = any> {
+  columns: GridColumn<T>[];
+  rows: T[];
+  rowKey: keyof T | ((row: T) => string | number);
+  loading?: boolean;
+  error?: string;
+  emptyText?: string;
+  pageSize?: number;
+  total?: number;
+  serverSide?: boolean;
+  currentPage?: number;
+  onPageChange?: (page: number, pageSize: number) => void;
+  onRowClick?: (row: T) => void;
+  minWidth?: number;
+}
+
+export function GridTable<T = any>({
+  columns,
+  rows,
+  rowKey,
+  loading = false,
+  error,
+  emptyText = 'No records found',
+  pageSize = 20,
+  total,
+  serverSide = false,
+  currentPage,
+  onPageChange,
+  onRowClick,
+  minWidth = 1200,
+}: GridTableProps<T>) {
+  const [page, setPage] = useState(currentPage ?? 1);
+  const [size, setSize] = useState(pageSize);
+
+  const templateColumns = columns
+    .map((c) => c.width ?? 'minmax(120px, 1fr)')
+    .join(' ');
+
+  const pagedRows = useMemo(() => {
+    if (serverSide) return rows;
+    const start = (page - 1) * size;
+    return rows.slice(start, start + size);
+  }, [rows, page, size, serverSide]);
+
+  const totalCount = total ?? rows.length;
+
+  function handlePageChange(nextPage: number, nextSize: number) {
+    const sizeChanged = nextSize !== size;
+    const targetPage = sizeChanged ? 1 : nextPage;
+    setSize(nextSize);
+    setPage(targetPage);
+    onPageChange?.(targetPage, nextSize);
+  }
+
+  function getRowKey(row: T, index: number): string | number {
+    if (typeof rowKey === 'function') return rowKey(row);
+    const val = (row as any)[rowKey];
+    return val != null ? String(val) : index;
+  }
+
+  if (error) {
+    return (
+      <Alert
+        type="error"
+        message="Failed to load data"
+        description={error}
+        showIcon
+      />
+    );
+  }
+
+  return (
+    <div className="grid-table-wrapper">
+      {loading && (
+        <div className="grid-table-loader">
+          <Spin />
+        </div>
+      )}
+
+      <div className="grid-table-scroll">
+        {/* Header */}
+        <div
+          className="grid-table-header"
+          style={{ gridTemplateColumns: templateColumns, minWidth }}
+        >
+          {columns.map((col) => (
+            <div
+              key={col.key}
+              className="grid-table-header-cell"
+              style={{ textAlign: col.align ?? 'left' }}
+            >
+              {col.title}
+            </div>
+          ))}
+        </div>
+
+        {/* Body */}
+        {pagedRows.length === 0 ? (
+          <div className="grid-table-empty">
+            <Empty description={emptyText} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          </div>
+        ) : (
+          pagedRows.map((row, index) => (
+            <div
+              key={getRowKey(row, index)}
+              className={`grid-table-row${onRowClick ? ' clickable' : ''}`}
+              style={{ gridTemplateColumns: templateColumns, minWidth }}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+            >
+              {columns.map((col) => {
+                const value = (row as any)[col.key];
+                return (
+                  <div
+                    key={col.key}
+                    className="grid-table-cell"
+                    style={{ textAlign: col.align ?? 'left' }}
+                    title={typeof value === 'string' ? value : undefined}
+                  >
+                    {col.render
+                      ? col.render(value, row)
+                      : value != null && value !== ''
+                        ? String(value)
+                        : '—'}
+                  </div>
+                );
+              })}
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Pagination */}
+      {totalCount > size && (
+        <div className="grid-table-pagination">
+          <Pagination
+            current={serverSide ? currentPage : page}
+            pageSize={size}
+            total={totalCount}
+            onChange={handlePageChange}
+            showSizeChanger
+            pageSizeOptions={[10, 20, 50, 100]}
+            showTotal={(t, range) => `${range[0]}-${range[1]} of ${t} records`}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+```
+
+---
+
+2. src/components/GridTable.css (naya file)
+
+```css
+.grid-table-wrapper {
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid #f0f0f0;
+  overflow: hidden;
+}
+
+.grid-table-scroll {
+  overflow-x: auto;
+}
+
+.grid-table-header,
+.grid-table-row {
+  display: grid;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.grid-table-header {
+  background: #fafafa;
+  font-weight: 600;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.grid-table-header-cell,
+.grid-table-cell {
+  padding: 10px 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+
+.grid-table-cell {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.grid-table-row:hover {
+  background: #fafafa;
+}
+
+.grid-table-row.clickable {
+  cursor: pointer;
+}
+
+.grid-table-empty {
+  padding: 32px;
+  text-align: center;
+  color: #999;
+}
+
+.grid-table-loader {
+  padding: 24px;
+  text-align: center;
+}
+
+.grid-table-pagination {
+  padding: 12px;
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid #f0f0f0;
+}
+```
+
+---
+
+3. src/features/audit-logs/AuditLogsPage.tsx (naya file)
+
+```tsx
+import { useCallback, useEffect, useState } from 'react';
+import { Button, Tag, Tooltip, Typography } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
+import dayjs from 'dayjs';
+import { PageHeader } from '../../components/UI';
+import { GridTable, type GridColumn } from '../../components/GridTable';
+import { request, errorText } from '../../api/httpClient';
+import { endpoints } from '../../api/endpoints';
+
+const { Text } = Typography;
+
+interface AuditLogRecord {
+  id: number;
+  objectType?: number;
+  objectTypeName?: string;
+  objectName?: string;
+  recordId?: string;
+  actionType?: number;
+  actionTypeName?: string;
+  oldData?: string | null;
+  newData?: string | null;
+  status?: number;
+  statusName?: string;
+  message?: string | null;
+  correlationId?: string;
+  performedBy?: string;
+  createdAt?: string;
+  IP_Address?: string;
+}
+
+interface AuditLogResponse {
+  auditRecordCount: number;
+  auditList: AuditLogRecord[];
+}
+
+function prettyJson(value?: string | null): string {
+  if (!value) return '';
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2);
+  } catch {
+    return value;
+  }
+}
+
+function DataCell({ value }: { value?: string | null }) {
+  if (!value) return <>—</>;
+  return (
+    <Tooltip
+      title={
+        <pre style={{ margin: 0, maxHeight: 300, overflow: 'auto', fontSize: 12 }}>
+          {prettyJson(value)}
+        </pre>
+      }
+    >
+      <Text ellipsis style={{ maxWidth: 180 }}>
+        {value}
+      </Text>
+    </Tooltip>
+  );
+}
+
+const actionColor: Record<string, string> = {
+  Insert: 'green',
+  Update: 'blue',
+  Delete: 'red',
+};
+
+const statusColor: Record<string, string> = {
+  Success: 'green',
+  Failed: 'red',
+  Fail: 'red',
+};
+
+export default function AuditLogsPage() {
+  const [rows, setRows] = useState<AuditLogRecord[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await request<AuditLogResponse>(
+        'GET',
+        endpoints.auditLogs.list,
+      );
+      setRows(data.auditList ?? []);
+      setTotal(data.auditRecordCount ?? data.auditList?.length ?? 0);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const columns: GridColumn<AuditLogRecord>[] = [
+    { key: 'id', title: 'ID', width: '70px' },
+    { key: 'objectTypeName', title: 'Object Type', width: '110px' },
+    { key: 'objectName', title: 'Object Name', width: '180px' },
+    { key: 'recordId', title: 'Record ID', width: '90px' },
+    {
+      key: 'actionTypeName',
+      title: 'Action',
+      width: '100px',
+      render: (v) => (
+        <Tag color={actionColor[String(v)] ?? 'default'}>{String(v ?? '—')}</Tag>
+      ),
+    },
+    {
+      key: 'oldData',
+      title: 'Old Data',
+      width: '200px',
+      render: (v) => <DataCell value={v} />,
+    },
+    {
+      key: 'newData',
+      title: 'New Data',
+      width: '200px',
+      render: (v) => <DataCell value={v} />,
+    },
+    {
+      key: 'statusName',
+      title: 'Status',
+      width: '100px',
+      render: (v) => (
+        <Tag color={statusColor[String(v)] ?? 'default'}>{String(v ?? '—')}</Tag>
+      ),
+    },
+    {
+      key: 'message',
+      title: 'Message',
+      width: '160px',
+      render: (v) => (v ? String(v) : '—'),
+    },
+    { key: 'correlationId', title: 'Correlation ID', width: '200px' },
+    { key: 'performedBy', title: 'Performed By', width: '150px' },
+    {
+      key: 'createdAt',
+      title: 'Created At',
+      width: '170px',
+      render: (v) =>
+        v ? dayjs(String(v)).format('DD MMM YYYY, HH:mm:ss') : '—',
+    },
+    { key: 'IP_Address', title: 'IP Address', width: '120px' },
+  ];
+
+  return (
+    <div>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          gap: 12,
+          marginBottom: 12,
+        }}
+      >
+        <PageHeader title="Audit Logs" subtitle={`Total records: ${total}`} />
+        <Button
+          icon={<ReloadOutlined />}
+          onClick={() => void load()}
+          loading={loading}
+        >
+          Refresh
+        </Button>
+      </div>
+
+      <GridTable<AuditLogRecord>
+        columns={columns}
+        rows={rows}
+        rowKey="id"
+        loading={loading}
+        error={error}
+        pageSize={20}
+        total={total}
+        minWidth={1900}
+      />
+    </div>
+  );
+}
+```
+
+---
+
+4. src/api/endpoints.ts — existing file me add karein
+
+```ts
+export const endpoints = {
+  // ... existing endpoints ...
+  auditLogs: {
+    list: 'AuditLog/audit-logs-get',
+  },
+};
+```
+
+---
+
+5. src/app/navigation.tsx — sidebar platformMenu me add karein
+
+```tsx
+import { AuditOutlined } from '@ant-design/icons';
+
+// platformMenu array ke andar:
+{
+  label: 'Audit Logs',
+  path: '/platform/audit-logs',
+  icon: <AuditOutlined />,
+},
+```
+
+---
+
+6. src/app/router.tsx — route add karein
+
+```tsx
+import AuditLogsPage from '../features/audit-logs/AuditLogsPage';
+
+// platform routes ke andar:
+<Route path="/platform/audit-logs" element={<AuditLogsPage />} />
+```
+
+---
+
+Kya-kya features milenge
+
+· Grid table (CSS Grid based, horizontal scroll + sticky header)
+· API: GET /api/AuditLog/audit-logs-get → auditRecordCount total aur auditList rows
+· Columns: ID, Object Type, Object Name, Record ID, Action, Old Data, New Data, Status, Message, Correlation ID, Performed By, Created At, IP Address
+· newData / oldData truncate hokar Tooltip me pretty JSON dikhega
+· Action aur Status color tags (Insert = green, Update = blue, Delete = red; Success = green, Failed = red)
+· Loading spinner, error alert, empty state, pagination (page size 10/20/50/100), Refresh button
+
+Agar aapke project me request function response ko unwrap nahi karta (yaani data.data.auditList chahiye hota hai), to sirf load function me const payload = await request(...); const data = payload?.data ?? payload; kar lena — baaki sab same chalega.
