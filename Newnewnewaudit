@@ -522,7 +522,6 @@ function prettyJson(value?: string | null): string {
   }
 }
 
-// Custom relative time helper (no dayjs plugin needed)
 function formatRelative(dateStr?: string): string {
   if (!dateStr) return '';
   const target = dayjs(dateStr);
@@ -530,21 +529,15 @@ function formatRelative(dateStr?: string): string {
   const now = dayjs();
   const diffSec = now.diff(target, 'second');
 
-  if (diffSec < 0) return 'just now';
   if (diffSec < 60) return 'just now';
-
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}m ago`;
-
   const diffHr = Math.floor(diffMin / 60);
   if (diffHr < 24) return `${diffHr}h ago`;
-
   const diffDay = Math.floor(diffHr / 24);
   if (diffDay < 30) return `${diffDay}d ago`;
-
   const diffMonth = Math.floor(diffDay / 30);
   if (diffMonth < 12) return `${diffMonth}mo ago`;
-
   return `${Math.floor(diffMonth / 12)}y ago`;
 }
 
@@ -565,8 +558,13 @@ function getActionTag(action?: string) {
     return (
       <Tag
         icon={<EditOutlined />}
-        color="processing"
-        style={{ borderRadius: 99, fontWeight: 600 }}
+        style={{
+          borderRadius: 99,
+          fontWeight: 600,
+          color: '#dc2626',
+          background: '#fef2f2',
+          borderColor: '#fecaca',
+        }}
       >
         {action}
       </Tag>
@@ -687,11 +685,7 @@ export default function AuditLogsPage() {
       (r) => (r.statusName ?? '').toLowerCase() === 'success',
     ).length;
     const failedCount = rows.length - successCount;
-    return {
-      total: total || rows.length,
-      successCount,
-      failedCount,
-    };
+    return { total: total || rows.length, successCount, failedCount };
   }, [rows, total]);
 
   const hasActiveFilter =
@@ -829,7 +823,7 @@ export default function AuditLogsPage() {
             <Avatar
               size={22}
               icon={<UserOutlined />}
-              style={{ backgroundColor: '#6366f1' }}
+              style={{ backgroundColor: '#dc2626' }}
             />
             {String(v)}
           </span>
@@ -869,6 +863,7 @@ export default function AuditLogsPage() {
           type="text"
           size="small"
           icon={<EyeOutlined />}
+          style={{ color: '#dc2626' }}
           onClick={(e) => {
             e.stopPropagation();
             setSelectedRow(row);
@@ -887,7 +882,7 @@ export default function AuditLogsPage() {
       <Space wrap size={[8, 8]}>
         <Input
           allowClear
-          prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+          prefix={<SearchOutlined style={{ color: '#dc2626' }} />}
           placeholder="Search object, user, correlation ID, data..."
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
@@ -933,6 +928,11 @@ export default function AuditLogsPage() {
         icon={<ReloadOutlined />}
         onClick={() => void load()}
         loading={loading}
+        style={{
+          color: '#dc2626',
+          borderColor: '#fecaca',
+          background: '#fef2f2',
+        }}
       >
         Refresh
       </Button>
@@ -941,6 +941,7 @@ export default function AuditLogsPage() {
 
   return (
     <div style={{ padding: '4px 0' }}>
+      {/* Header Banner — Red Theme */}
       <div
         style={{
           display: 'flex',
@@ -951,9 +952,8 @@ export default function AuditLogsPage() {
           padding: '16px 20px',
           marginBottom: 16,
           borderRadius: 14,
-          background:
-            'linear-gradient(135deg, #eef2ff 0%, #f8fafc 60%, #ffffff 100%)',
-          border: '1px solid #e2e8f0',
+          background: 'linear-gradient(135deg, #fef2f2 0%, #fee2e2 60%, #ffffff 100%)',
+          border: '1px solid #fecaca',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -962,22 +962,22 @@ export default function AuditLogsPage() {
               width: 42,
               height: 42,
               borderRadius: 12,
-              background: '#4f46e5',
+              background: '#dc2626',
               color: '#fff',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontSize: 20,
-              boxShadow: '0 4px 12px rgba(79, 70, 229, 0.28)',
+              boxShadow: '0 4px 12px rgba(220, 38, 38, 0.35)',
             }}
           >
             <AuditOutlined />
           </div>
           <div>
-            <div style={{ fontSize: 18, fontWeight: 700, color: '#0f172a' }}>
+            <div style={{ fontSize: 18, fontWeight: 700, color: '#7f1d1d' }}>
               Audit Logs
             </div>
-            <div style={{ fontSize: 12.5, color: '#64748b' }}>
+            <div style={{ fontSize: 12.5, color: '#991b1b' }}>
               Track all platform insert, update, and delete activities
             </div>
           </div>
@@ -991,7 +991,8 @@ export default function AuditLogsPage() {
               fontSize: 12.5,
               fontWeight: 600,
               background: '#ffffff',
-              borderColor: '#cbd5e1',
+              borderColor: '#fecaca',
+              color: '#dc2626',
             }}
           >
             Total: {stats.total}
@@ -1035,7 +1036,9 @@ export default function AuditLogsPage() {
         title={
           selectedRow ? (
             <Space>
-              <span>Audit Record #{selectedRow.id}</span>
+              <span style={{ color: '#dc2626', fontWeight: 700 }}>
+                Audit Record #{selectedRow.id}
+              </span>
               {getStatusBadge(selectedRow.statusName)}
             </Space>
           ) : (
@@ -1073,14 +1076,16 @@ export default function AuditLogsPage() {
                 {selectedRow.IP_Address ?? '—'}
               </Descriptions.Item>
               <Descriptions.Item label="Created At" span={2}>
-                <ClockCircleOutlined style={{ marginRight: 6, color: '#64748b' }} />
+                <ClockCircleOutlined style={{ marginRight: 6, color: '#dc2626' }} />
                 {selectedRow.createdAt
                   ? dayjs(selectedRow.createdAt).format('DD MMM YYYY, HH:mm:ss')
                   : '—'}
               </Descriptions.Item>
               <Descriptions.Item label="Correlation ID" span={2}>
                 {selectedRow.correlationId ? (
-                  <Text copyable>{selectedRow.correlationId}</Text>
+                  <Text copyable style={{ color: '#dc2626' }}>
+                    {selectedRow.correlationId}
+                  </Text>
                 ) : (
                   '—'
                 )}
@@ -1090,14 +1095,14 @@ export default function AuditLogsPage() {
               </Descriptions.Item>
             </Descriptions>
 
-            <div style={{ fontWeight: 700, marginBottom: 6, color: '#0f172a' }}>
+            <div style={{ fontWeight: 700, marginBottom: 6, color: '#991b1b' }}>
               Old Data
             </div>
             <pre className="json-panel" style={{ marginBottom: 16 }}>
               {prettyJson(selectedRow.oldData)}
             </pre>
 
-            <div style={{ fontWeight: 700, marginBottom: 6, color: '#0f172a' }}>
+            <div style={{ fontWeight: 700, marginBottom: 6, color: '#991b1b' }}>
               New Data
             </div>
             <pre className="json-panel">{prettyJson(selectedRow.newData)}</pre>
@@ -1106,4 +1111,275 @@ export default function AuditLogsPage() {
       </Drawer>
     </div>
   );
+}
+
+
+
+
+
+
+
+
+gridtable.css
+
+:root {
+  --gt-bg: #ffffff;
+  --gt-surface: #fef2f2;
+  --gt-surface-hover: #fee2e2;
+  --gt-border: #e2e8f0;
+  --gt-text: #0f172a;
+  --gt-text-muted: #64748b;
+  --gt-primary: #dc2626;
+  --gt-primary-soft: #fef2f2;
+  --gt-primary-border: #fecaca;
+  --gt-radius: 12px;
+}
+
+.grid-table-wrapper {
+  position: relative;
+  background: var(--gt-bg);
+  border: 1px solid var(--gt-border);
+  border-radius: var(--gt-radius);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+
+.grid-table-toolbar {
+  padding: 14px 16px;
+  background: linear-gradient(180deg, #ffffff 0%, #fef2f2 100%);
+  border-bottom: 1px solid var(--gt-primary-border);
+}
+
+.grid-table-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+}
+
+.grid-table-scroll {
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: thin;
+  scrollbar-color: #fca5a5 transparent;
+}
+
+.grid-table-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+.grid-table-scroll::-webkit-scrollbar-track {
+  background: #fef2f2;
+}
+.grid-table-scroll::-webkit-scrollbar-thumb {
+  background: #fca5a5;
+  border-radius: 99px;
+}
+.grid-table-scroll::-webkit-scrollbar-thumb:hover {
+  background: #dc2626;
+}
+
+.grid-table-header,
+.grid-table-row {
+  display: grid;
+  align-items: center;
+  border-bottom: 1px solid var(--gt-border);
+}
+
+.grid-table-header {
+  background: linear-gradient(180deg, #fef2f2 0%, #fee2e2 100%);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  border-bottom: 2px solid #fecaca;
+}
+
+.grid-table-header-cell {
+  padding: 12px 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #991b1b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grid-table-row {
+  background: #ffffff;
+  transition: background-color 0.15s ease;
+}
+
+.grid-table-row:nth-child(even) {
+  background: #fcfdfe;
+}
+
+.grid-table-row:hover {
+  background: #fef2f2;
+}
+
+.grid-table-row.clickable {
+  cursor: pointer;
+}
+
+.grid-table-cell {
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--gt-text);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.grid-table-empty {
+  padding: 48px 24px;
+  text-align: center;
+}
+
+.grid-table-pagination {
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #fef2f2;
+  border-top: 1px solid var(--gt-primary-border);
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.grid-table-pagination-info {
+  font-size: 12.5px;
+  color: #7f1d1d;
+  font-weight: 500;
+}
+
+/* Audit Log Cell Styles — Red Theme */
+.cell-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  background: #fef2f2;
+  color: #7f1d1d;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid #fecaca;
+}
+
+.cell-id {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-weight: 700;
+  font-size: 12px;
+  color: #dc2626;
+  background: #fef2f2;
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid #fecaca;
+}
+
+.cell-object-type {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #dc2626;
+  background: #fef2f2;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid #fecaca;
+}
+
+.cell-object-name {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell-json-preview {
+  max-width: 100%;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 11.5px;
+  color: #7f1d1d;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color 0.15s, background 0.15s;
+}
+.cell-json-preview:hover {
+  border-color: #dc2626;
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.cell-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 99px;
+}
+.cell-status.success {
+  background: #dcfce7;
+  color: #166534;
+}
+.cell-status.failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.cell-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.cell-user {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  color: #1e293b;
+}
+
+.cell-date-main {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #0f172a;
+}
+.cell-date-sub {
+  font-size: 11px;
+  color: #dc2626;
+  font-weight: 500;
+}
+
+.json-panel {
+  background: #1f0a0a;
+  color: #fee2e2;
+  border-radius: 10px;
+  padding: 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow: auto;
+  max-height: 360px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+  border: 1px solid #7f1d1d;
 }
