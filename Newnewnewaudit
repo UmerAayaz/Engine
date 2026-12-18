@@ -453,7 +453,6 @@ export function GridTable<T = any>({
 
 3. src/features/audit-logs/AuditLogsPage.tsx
 
-```tsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Avatar,
@@ -798,4 +797,269 @@ export default function AuditLogsPage() {
     {
       key: 'createdAt',
       title: 'Created At',
-      width: '175px
+      width: '175px',
+      render: (v) =>
+        v ? (
+          <div>
+            <div className="cell-date-main">
+              {dayjs(String(v)).format('DD MMM YYYY, HH:mm:ss')}
+            </div>
+            <div className="cell-date-sub">{dayjs(String(v)).fromNow?.() ?? ''}</div>
+          </div>
+        ) : (
+          '—'
+        ),
+    },
+    {
+      key: 'IP_Address',
+      title: 'IP Address',
+      width: '120px',
+      render: (v) => <span className="cell-mono">{v || '—'}</span>,
+    },
+    {
+      key: 'actions',
+      title: '',
+      width: '60px',
+      align: 'center',
+      render: (_v, row) => (
+        <Button
+          type="text"
+          size="small"
+          icon={<EyeOutlined />}
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedRow(row);
+          }}
+        />
+      ),
+    },
+  ];
+
+  const filterBar = (
+    <Space wrap size={[8, 8]} style={{ width: '100%', justifyContent: 'space-between' }}>
+      <Space wrap size={[8, 8]}>
+        <Input
+          allowClear
+          prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+          placeholder="Search object, user, correlation ID, data..."
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          style={{ width: 300 }}
+        />
+        <Select
+          allowClear
+          placeholder="Action"
+          value={actionFilter}
+          onChange={setActionFilter}
+          options={actionOptions}
+          style={{ width: 130 }}
+        />
+        <Select
+          allowClear
+          placeholder="Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={statusOptions}
+          style={{ width: 130 }}
+        />
+        <Select
+          allowClear
+          placeholder="Object Type"
+          value={objectTypeFilter}
+          onChange={setObjectTypeFilter}
+          options={objectTypeOptions}
+          style={{ width: 145 }}
+        />
+        <RangePicker
+          value={dateRange}
+          onChange={(val) => setDateRange(val as [Dayjs | null, Dayjs | null] | null)}
+          style={{ width: 250 }}
+        />
+        {hasActiveFilter && (
+          <Button icon={<ClearOutlined />} onClick={resetFilters}>
+            Reset
+          </Button>
+        )}
+      </Space>
+
+      <Button
+        icon={<ReloadOutlined />}
+        onClick={() => void load()}
+        loading={loading}
+      >
+        Refresh
+      </Button>
+    </Space>
+  );
+
+  return (
+    <div style={{ padding: '4px 0' }}>
+      {/* Page Header Banner */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 12,
+          padding: '16px 20px',
+          marginBottom: 16,
+          borderRadius: 14,
+          background: 'linear-gradient(135deg, #eef2ff 0%, #f8fafc 60%, #ffffff 100%)',
+          border: '1px solid #e2e8f0',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div
+            style={{
+              width: 42,
+              height: 42,
+              borderRadius: 12,
+              background: '#4f46e5',
+              color: '#fff',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 20,
+              boxShadow: '0 4px 12px rgba(79, 70, 229, 0.28)',
+            }}
+          >
+            <AuditOutlined />
+          </div>
+          <div>
+            <div style={{ fontSize: 18, fontWeight: 700, color: '#0f172a' }}>
+              Audit Logs
+            </div>
+            <div style={{ fontSize: 12.5, color: '#64748b' }}>
+              Track all platform insert, update, and delete activities
+            </div>
+          </div>
+        </div>
+
+        <Space size={10} wrap>
+          <Tag
+            style={{
+              borderRadius: 99,
+              padding: '4px 12px',
+              fontSize: 12.5,
+              fontWeight: 600,
+              background: '#ffffff',
+              borderColor: '#cbd5e1',
+            }}
+          >
+            Total: {stats.total}
+          </Tag>
+          <Tag
+            color="success"
+            style={{ borderRadius: 99, padding: '4px 12px', fontWeight: 600 }}
+          >
+            Success: {stats.successCount}
+          </Tag>
+          {stats.failedCount > 0 && (
+            <Tag
+              color="error"
+              style={{ borderRadius: 99, padding: '4px 12px', fontWeight: 600 }}
+            >
+              Failed: {stats.failedCount}
+            </Tag>
+          )}
+        </Space>
+      </div>
+
+      <GridTable<AuditLogRecord>
+        columns={columns}
+        rows={filteredRows}
+        rowKey="id"
+        loading={loading}
+        error={error}
+        pageSize={20}
+        total={hasActiveFilter ? filteredRows.length : total}
+        minWidth={1900}
+        toolbar={filterBar}
+        onRowClick={(row) => setSelectedRow(row)}
+        emptyText={
+          hasActiveFilter
+            ? 'No records match your search/filter'
+            : 'No audit logs found'
+        }
+      />
+
+      {/* Detail Drawer */}
+      <Drawer
+        title={
+          selectedRow ? (
+            <Space>
+              <span>Audit Record #{selectedRow.id}</span>
+              {getStatusBadge(selectedRow.statusName)}
+            </Space>
+          ) : (
+            'Audit Record'
+          )
+        }
+        width={640}
+        open={Boolean(selectedRow)}
+        onClose={() => setSelectedRow(null)}
+      >
+        {selectedRow && (
+          <>
+            <Descriptions
+              column={2}
+              size="small"
+              bordered
+              style={{ marginBottom: 16 }}
+            >
+              <Descriptions.Item label="Object Type">
+                {selectedRow.objectTypeName ?? '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Object Name">
+                {selectedRow.objectName ?? '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Record ID">
+                {selectedRow.recordId ?? '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Action">
+                {getActionTag(selectedRow.actionTypeName)}
+              </Descriptions.Item>
+              <Descriptions.Item label="Performed By">
+                {selectedRow.performedBy ?? '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="IP Address">
+                {selectedRow.IP_Address ?? '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Created At" span={2}>
+                <ClockCircleOutlined style={{ marginRight: 6, color: '#64748b' }} />
+                {selectedRow.createdAt
+                  ? dayjs(selectedRow.createdAt).format('DD MMM YYYY, HH:mm:ss')
+                  : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Correlation ID" span={2}>
+                {selectedRow.correlationId ? (
+                  <Text copyable>{selectedRow.correlationId}</Text>
+                ) : (
+                  '—'
+                )}
+              </Descriptions.Item>
+              <Descriptions.Item label="Message" span={2}>
+                {selectedRow.message ?? '—'}
+              </Descriptions.Item>
+            </Descriptions>
+
+            <div style={{ fontWeight: 700, marginBottom: 6, color: '#0f172a' }}>
+              Old Data
+            </div>
+            <pre className="json-panel" style={{ marginBottom: 16 }}>
+              {prettyJson(selectedRow.oldData)}
+            </pre>
+
+            <div style={{ fontWeight: 700, marginBottom: 6, color: '#0f172a' }}>
+              New Data
+            </div>
+            <pre className="json-panel">
+              {prettyJson(selectedRow.newData)}
+            </pre>
+          </>
+        )}
+      </Drawer>
+    </div>
+  );
+}
