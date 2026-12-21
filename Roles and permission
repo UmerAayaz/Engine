@@ -1,0 +1,869 @@
+Yeh raha Roles & Permissions ka complete code — saari files ek saath.
+
+---
+
+1. src/features/roles/permissionsCatalog.ts
+
+```ts
+/* ---------------- Scopes ---------------- */
+
+export type ScopeCode = 'platform' | 'project' | 'team';
+
+export const SCOPE_LABELS: Record<ScopeCode, string> = {
+  platform: 'Platform',
+  project: 'Project',
+  team: 'Team / unit',
+};
+
+/* ---------------- Permissions ---------------- */
+
+export interface PermissionDef {
+  code: string;
+  label: string;
+}
+
+export interface PermissionGroup {
+  key: string;
+  title: string;
+  permissions: PermissionDef[];
+}
+
+export const PERMISSION_GROUPS: PermissionGroup[] = [
+  {
+    key: 'workspace',
+    title: 'PROJECT WORKSPACE',
+    permissions: [
+      { code: 'project.overview.view', label: 'View project overview' },
+      { code: 'cases.view', label: 'View cases' },
+      { code: 'cases.create', label: 'Create cases' },
+      { code: 'cases.manage', label: 'Manage cases' },
+      { code: 'reports.view', label: 'View reports' },
+    ],
+  },
+  {
+    key: 'people_admin',
+    title: 'PEOPLE AND ADMINISTRATION',
+    permissions: [
+      { code: 'teams.view', label: 'View teams' },
+      { code: 'teams.manage', label: 'Manage teams' },
+      { code: 'project.roles.assign', label: 'Assign project roles' },
+      { code: 'project.settings.view', label: 'View project settings' },
+      { code: 'project.settings.manage', label: 'Change project settings' },
+    ],
+  },
+  {
+    key: 'design_config',
+    title: 'DESIGN AND CONFIGURATION',
+    permissions: [
+      { code: 'forms.view', label: 'View forms' },
+      { code: 'forms.publish', label: 'Design/publish forms' },
+      { code: 'workflows.view', label: 'View workflows' },
+      { code: 'workflows.publish', label: 'Design/publish workflows' },
+      { code: 'lookups.view', label: 'View lookups' },
+      { code: 'lookups.manage', label: 'Manage project lookups' },
+    ],
+  },
+  {
+    key: 'operations',
+    title: 'OPERATIONS',
+    permissions: [
+      { code: 'notifications.view', label: 'View notifications' },
+      { code: 'notification-rules.manage', label: 'Manage notification rules' },
+      { code: 'change-history.view', label: 'View change history' },
+    ],
+  },
+];
+
+export const ALL_PERMISSION_CODES: string[] = PERMISSION_GROUPS.flatMap((g) =>
+  g.permissions.map((p) => p.code),
+);
+
+export const AUDIT_PERMISSION = 'change-history.view';
+
+/* ---------------- Roles ---------------- */
+
+export interface RoleRecord {
+  id: string;
+  name: string;
+  description?: string;
+  scope: ScopeCode;
+  permissions: string[];
+  isBuiltIn: boolean;
+  locked?: boolean; // Platform Admin -> Edit rights disabled
+}
+
+export const INITIAL_ROLES: RoleRecord[] = [
+  {
+    id: 'platform-admin',
+    name: 'Platform Admin',
+    scope: 'platform',
+    permissions: [...ALL_PERMISSION_CODES],
+    isBuiltIn: true,
+    locked: true,
+  },
+  {
+    id: 'project-admin',
+    name: 'Project Admin',
+    scope: 'project',
+    permissions: [...ALL_PERMISSION_CODES],
+    isBuiltIn: true,
+  },
+  {
+    id: 'viewer',
+    name: 'Viewer',
+    scope: 'project',
+    permissions: ['project.overview.view', 'cases.view', 'reports.view'],
+    isBuiltIn: true,
+  },
+  {
+    id: 'team-lead',
+    name: 'Team Lead',
+    scope: 'team',
+    permissions: [
+      'project.overview.view',
+      'cases.view',
+      'cases.create',
+      'cases.manage',
+      'reports.view',
+      'teams.view',
+    ],
+    isBuiltIn: true,
+  },
+  {
+    id: 'team-member',
+    name: 'Team Member',
+    scope: 'team',
+    permissions: [
+      'project.overview.view',
+      'cases.view',
+      'cases.create',
+      'reports.view',
+      'notifications.view',
+    ],
+    isBuiltIn: true,
+  },
+  {
+    id: 'unit-head',
+    name: 'Unit Head',
+    scope: 'team',
+    permissions: [
+      'project.overview.view',
+      'cases.view',
+      'cases.manage',
+      'reports.view',
+      'teams.view',
+      'change-history.view',
+    ],
+    isBuiltIn: true,
+  },
+];
+
+/* ---------------- Helpers ---------------- */
+
+export function getRoleByName(name: string): RoleRecord | undefined {
+  return INITIAL_ROLES.find((r) => r.name === name);
+}
+
+export function getPermissionLabel(code: string): string {
+  for (const group of PERMISSION_GROUPS) {
+    const found = group.permissions.find((p) => p.code === code);
+    if (found) return found.label;
+  }
+  return code;
+}
+```
+
+---
+
+2. src/auth/AuthContext.tsx
+
+```tsx
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from 'react';
+import {
+  ALL_PERMISSION_CODES,
+  AUDIT_PERMISSION,
+  INITIAL_ROLES,
+  type RoleRecord,
+  type ScopeCode,
+} from '../features/roles/permissionsCatalog';
+
+export interface SessionUser {
+  id: string | number;
+  name: string;
+  roleName: string;
+  scope: ScopeCode;
+  permissions: string[];
+}
+
+interface AuthContextValue {
+  user: SessionUser | null;
+  roles: RoleRecord[];
+  hasPermission: (code: string | string[], every?: boolean) => boolean;
+  isPlatformAdmin: boolean;
+  canViewAuditHistory: boolean;
+  setCurrentUser: (u: SessionUser) => void;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [roles] = useState<RoleRecord[]>(INITIAL_ROLES);
+
+  // Default logged-in user (screenshot: Irfan Sajwani — Platform admin)
+  const [user, setUser] = useState<SessionUser | null>({
+    id: 1,
+    name: 'Irfan Sajwani',
+    roleName: 'Platform Admin',
+    scope: 'platform',
+    permissions: [...ALL_PERMISSION_CODES],
+  });
+
+  const hasPermission = useCallback(
+    (code: string | string[], every = false) => {
+      if (!user) return false;
+      if (user.scope === 'platform' && user.roleName === 'Platform Admin') {
+        return true;
+      }
+      const codes = Array.isArray(code) ? code : [code];
+      const check = (c: string) => user.permissions.includes(c);
+      return every ? codes.every(check) : codes.some(check);
+    },
+    [user],
+  );
+
+  const isPlatformAdmin = user?.roleName === 'Platform Admin';
+
+  const canViewAuditHistory =
+    isPlatformAdmin || hasPermission(AUDIT_PERMISSION);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      roles,
+      hasPermission,
+      isPlatformAdmin,
+      canViewAuditHistory,
+      setCurrentUser: setUser,
+    }),
+    [user, roles, hasPermission, isPlatformAdmin, canViewAuditHistory],
+  );
+
+  return (
+    <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}
+
+/* ---------------- <Can> component ---------------- */
+
+interface CanProps {
+  perm?: string | string[];
+  every?: boolean;
+  role?: string | string[];
+  fallback?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+export function Can({
+  perm,
+  every = false,
+  role,
+  fallback = null,
+  children,
+}: CanProps) {
+  const { hasPermission, user } = useAuth();
+
+  if (perm && !hasPermission(perm, every)) return <>{fallback}</>;
+  if (role) {
+    const match = Array.isArray(role)
+      ? role.includes(user?.roleName ?? '')
+      : role === user?.roleName;
+    if (!match) return <>{fallback}</>;
+  }
+  return <>{children}</>;
+}
+```
+
+---
+
+3. src/features/roles/RolesPage.css
+
+```css
+.roles-page {
+  padding: 4px 0 24px;
+  color: #0f172a;
+}
+
+.roles-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.roles-new-btn.ant-btn-primary {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  border-radius: 6px;
+  height: 36px;
+  padding: 0 14px;
+  font-weight: 600;
+  box-shadow: none;
+}
+.roles-new-btn.ant-btn-primary:hover {
+  background: #b91c1c !important;
+  border-color: #b91c1c !important;
+}
+
+/* GridTable ko screenshot jaisa flat/plain banao */
+.roles-page .grid-table-wrapper {
+  border-radius: 6px;
+  border: 1px solid #e5e7eb;
+  box-shadow: none;
+}
+
+.roles-page .grid-table-header {
+  background: #f8fafc;
+  border-bottom: 1px solid #e5e7eb;
+  min-height: 44px;
+}
+
+.roles-page .grid-table-header-cell {
+  text-transform: none;
+  font-weight: 600;
+  font-size: 12.5px;
+  color: #475569;
+  letter-spacing: 0;
+  padding: 12px 18px;
+}
+
+.roles-page .grid-table-row {
+  min-height: 54px;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 13.5px;
+}
+
+.roles-page .grid-table-row:nth-child(even) {
+  background: #ffffff;
+}
+
+.roles-page .grid-table-row:hover {
+  background: #fafafa;
+}
+
+.roles-page .grid-table-cell {
+  padding: 10px 18px;
+  font-size: 13.5px;
+}
+
+.roles-page .grid-table-pagination {
+  display: none;
+}
+
+.role-edit-link {
+  color: #dc2626;
+  font-size: 13px;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+}
+.role-edit-link:hover {
+  text-decoration: underline;
+}
+.role-edit-link.disabled {
+  color: #cbd5e1;
+  cursor: default;
+  pointer-events: none;
+  text-decoration: none;
+}
+
+.roles-footer-note {
+  margin-top: 16px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+/* Modal */
+.roles-modal .ant-modal-content {
+  border-radius: 10px;
+  padding: 20px 24px 16px;
+}
+.roles-modal .ant-modal-header {
+  margin-bottom: 12px;
+}
+.roles-modal .ant-modal-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.roles-modal .ant-checkbox-checked .ant-checkbox-inner {
+  background-color: #dc2626 !important;
+  border-color: #dc2626 !important;
+}
+.roles-modal .ant-checkbox-wrapper:hover .ant-checkbox-inner,
+.roles-modal .ant-checkbox:hover .ant-checkbox-inner {
+  border-color: #dc2626 !important;
+}
+.roles-modal .ant-checkbox-indeterminate .ant-checkbox-inner::after {
+  background-color: #dc2626 !important;
+}
+
+.roles-modal-ok.ant-btn-primary {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  border-radius: 6px;
+  height: 34px;
+  padding: 0 16px;
+  font-weight: 600;
+}
+.roles-modal-ok.ant-btn-primary:hover {
+  background: #b91c1c !important;
+  border-color: #b91c1c !important;
+}
+
+/* Permission 2x2 cards */
+.perm-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.perm-card {
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 12px 14px 14px;
+  background: #ffffff;
+}
+
+.perm-card-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #475569;
+  margin-bottom: 10px;
+  text-transform: uppercase;
+}
+
+.perm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.perm-list .ant-checkbox-wrapper {
+  margin-inline-start: 0 !important;
+  font-size: 13px;
+  color: #334155;
+}
+```
+
+---
+
+4. src/features/roles/RoleModal.tsx
+
+```tsx
+import { useEffect } from 'react';
+import { Checkbox, Form, Input, Modal, Select } from 'antd';
+import {
+  PERMISSION_GROUPS,
+  type RoleRecord,
+  type ScopeCode,
+} from './permissionsCatalog';
+import './RolesPage.css';
+
+interface RoleModalProps {
+  open: boolean;
+  mode: 'create' | 'edit';
+  role?: RoleRecord | null;
+  onCancel: () => void;
+  onSubmit: (values: {
+    name: string;
+    description?: string;
+    scope: ScopeCode;
+    permissions: string[];
+  }) => void;
+}
+
+export default function RoleModal({
+  open,
+  mode,
+  role,
+  onCancel,
+  onSubmit,
+}: RoleModalProps) {
+  const [form] = Form.useForm();
+  const isEdit = mode === 'edit';
+
+  useEffect(() => {
+    if (!open) return;
+    if (isEdit && role) {
+      form.setFieldsValue({
+        name: role.name,
+        description: role.description ?? '',
+        scope: role.scope,
+        permissions: role.permissions,
+      });
+    } else {
+      form.resetFields();
+      form.setFieldsValue({
+        scope: 'project',
+        permissions: ['project.overview.view'],
+      });
+    }
+  }, [open, isEdit, role, form]);
+
+  async function handleOk() {
+    const values = await form.validateFields();
+    onSubmit({
+      name: values.name,
+      description: values.description,
+      scope: values.scope,
+      permissions: values.permissions ?? [],
+    });
+  }
+
+  return (
+    <Modal
+      open={open}
+      className="roles-modal"
+      title={isEdit && role ? `Edit role · ${role.name}` : 'Create role'}
+      width={820}
+      onCancel={onCancel}
+      onOk={() => void handleOk()}
+      okText="OK"
+      cancelText="Cancel"
+      okButtonProps={{ className: 'roles-modal-ok' }}
+      destroyOnClose
+    >
+      <Form form={form} layout="vertical" requiredMark>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 16,
+          }}
+        >
+          <Form.Item
+            name="name"
+            label="Role name"
+            rules={[{ required: true, message: 'Role name is required' }]}
+            style={{ marginBottom: 12 }}
+          >
+            <Input
+              placeholder="e.g. Quality Reviewer"
+              disabled={isEdit}
+              style={{ height: 36, borderRadius: 6 }}
+            />
+          </Form.Item>
+
+          <Form.Item
+            name="scope"
+            label="Assignment scope"
+            style={{ marginBottom: 12 }}
+          >
+            <Select
+              disabled={isEdit}
+              style={{ height: 36 }}
+              options={[
+                { label: 'Platform', value: 'platform' },
+                { label: 'Project-wide', value: 'project' },
+                { label: 'Team / unit', value: 'team' },
+              ]}
+            />
+          </Form.Item>
+        </div>
+
+        <Form.Item
+          name="description"
+          label="Description"
+          style={{ marginBottom: 14 }}
+        >
+          <Input.TextArea rows={2} style={{ borderRadius: 6 }} />
+        </Form.Item>
+
+        <div
+          style={{
+            fontSize: 13.5,
+            fontWeight: 500,
+            color: '#334155',
+            marginBottom: 10,
+          }}
+        >
+          Permissions
+        </div>
+
+        <Form.Item name="permissions" style={{ marginBottom: 0 }}>
+          <Checkbox.Group style={{ width: '100%' }}>
+            <div className="perm-grid">
+              {PERMISSION_GROUPS.map((group) => (
+                <div key={group.key} className="perm-card">
+                  <div className="perm-card-title">{group.title}</div>
+                  <div className="perm-list">
+                    {group.permissions.map((perm) => (
+                      <Checkbox key={perm.code} value={perm.code}>
+                        {perm.label}
+                      </Checkbox>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Checkbox.Group>
+        </Form.Item>
+      </Form>
+    </Modal>
+  );
+}
+```
+
+---
+
+5. src/features/roles/RolesPage.tsx
+
+```tsx
+import { useState } from 'react';
+import { Button, message } from 'antd';
+import { PlusOutlined } from '@ant-design/icons';
+import { PageHeader } from '../../components/UI';
+import { GridTable, type GridColumn } from '../../components/GridTable';
+import RoleModal from './RoleModal';
+import {
+  INITIAL_ROLES,
+  SCOPE_LABELS,
+  type RoleRecord,
+  type ScopeCode,
+} from './permissionsCatalog';
+import './RolesPage.css';
+
+export default function RolesPage() {
+  const [roles, setRoles] = useState<RoleRecord[]>(INITIAL_ROLES);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
+  const [editingRole, setEditingRole] = useState<RoleRecord | null>(null);
+
+  function openCreate() {
+    setModalMode('create');
+    setEditingRole(null);
+    setModalOpen(true);
+  }
+
+  function openEdit(role: RoleRecord) {
+    if (role.locked) return;
+    setModalMode('edit');
+    setEditingRole(role);
+    setModalOpen(true);
+  }
+
+  function handleSubmit(values: {
+    name: string;
+    description?: string;
+    scope: ScopeCode;
+    permissions: string[];
+  }) {
+    if (modalMode === 'create') {
+      setRoles((prev) => [
+        ...prev,
+        {
+          id: `custom-${Date.now()}`,
+          name: values.name,
+          description: values.description,
+          scope: values.scope,
+          permissions: values.permissions,
+          isBuiltIn: false,
+        },
+      ]);
+      message.success('Role created');
+    } else if (editingRole) {
+      setRoles((prev) =>
+        prev.map((r) =>
+          r.id === editingRole.id
+            ? {
+                ...r,
+                description: values.description,
+                permissions: values.permissions,
+              }
+            : r,
+        ),
+      );
+      message.success('Role updated');
+    }
+    setModalOpen(false);
+  }
+
+  const columns: GridColumn<RoleRecord>[] = [
+    {
+      key: 'name',
+      title: 'Role',
+      width: '2.1fr',
+      render: (v) => (
+        <span style={{ fontWeight: 600, color: '#0f172a' }}>{v}</span>
+      ),
+    },
+    {
+      key: 'scope',
+      title: 'Scope',
+      width: '1.25fr',
+      render: (v) => (
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            height: 22,
+            padding: '0 8px',
+            borderRadius: 4,
+            background: '#f1f5f9',
+            border: '1px solid #e2e8f0',
+            fontSize: 11.5,
+            color: '#475569',
+            fontWeight: 500,
+          }}
+        >
+          {SCOPE_LABELS[v as ScopeCode]}
+        </span>
+      ),
+    },
+    {
+      key: 'permissions',
+      title: 'Rights',
+      width: '1.35fr',
+      render: (v) => (
+        <span style={{ color: '#334155' }}>{v.length} permissions</span>
+      ),
+    },
+    {
+      key: 'isBuiltIn',
+      title: 'Type',
+      width: '1fr',
+      render: (v) => (
+        <span style={{ color: '#334155' }}>{v ? 'Built-in' : 'Custom'}</span>
+      ),
+    },
+    {
+      key: 'id',
+      title: '',
+      width: '0.85fr',
+      render: (_v, row) => (
+        <button
+          type="button"
+          className={`role-edit-link${row.locked ? ' disabled' : ''}`}
+          disabled={row.locked}
+          onClick={() => openEdit(row)}
+        >
+          Edit rights
+        </button>
+      ),
+    },
+  ];
+
+  return (
+    <div className="roles-page">
+      <div className="roles-header-row">
+        <PageHeader
+          title="Roles and rights"
+          subtitle="Maintain reusable role definitions, project permissions and team-level responsibilities."
+        />
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          className="roles-new-btn"
+          onClick={openCreate}
+        >
+          New role
+        </Button>
+      </div>
+
+      <GridTable<RoleRecord>
+        columns={columns}
+        rows={roles}
+        rowKey="id"
+        pageSize={100}
+        minWidth={900}
+        width="100%"
+      />
+
+      <div className="roles-footer-note">
+        Platform Admin retains full access. Built-in role permissions are
+        editable; system role names and scopes are protected. Existing
+        administrator-only operations still require the administrator role.
+      </div>
+
+      <RoleModal
+        open={modalOpen}
+        mode={modalMode}
+        role={editingRole}
+        onCancel={() => setModalOpen(false)}
+        onSubmit={handleSubmit}
+      />
+    </div>
+  );
+}
+```
+
+---
+
+6. src/main.tsx — AuthProvider wrap
+
+```tsx
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import App from './App';
+import { AuthProvider } from './auth/AuthContext';
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <AuthProvider>
+      <App />
+    </AuthProvider>
+  </React.StrictMode>,
+);
+```
+
+---
+
+7. src/app/router.tsx — Roles route
+
+```tsx
+import RolesPage from '../features/roles/RolesPage';
+
+// platform routes ke andar:
+<Route path="/platform/roles" element={<RolesPage />} />
+```
+
+---
+
+8. src/app/navigation.tsx — sidebar item
+
+```tsx
+import { SafetyOutlined } from '@ant-design/icons';
+
+// platformMenu array ke andar:
+{
+  label: 'Roles and rights',
+  path: '/platform/roles',
+  icon: <SafetyOutlined />,
+},
+```
+
+---
+
+Permissions ka use kahan-kahan hoga
+
+Audit Logs page me (AuditLogsPage.tsx)
+
+```t
