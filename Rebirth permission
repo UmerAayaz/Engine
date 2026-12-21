@@ -1,0 +1,408 @@
+Modal ko exact screenshot jaisa banane ke liye yeh updated RoleModal.tsx aur CSS use karein. Ismein Ant Design ke styles prop + portal-safe classes use kiye gaye hain taaki koi global CSS override na kare.
+
+---
+
+1. src/features/roles/RoleModal.tsx
+
+```tsx
+import { useEffect, useState } from 'react';
+import { Checkbox, Form, Input, Modal, Select } from 'antd';
+import {
+  PERMISSION_GROUPS,
+  type RoleRecord,
+  type ScopeCode,
+} from './permissionsCatalog';
+import './RolesPage.css';
+
+interface RoleModalProps {
+  open: boolean;
+  mode: 'create' | 'edit';
+  role?: RoleRecord | null;
+  onCancel: () => void;
+  onSubmit: (values: {
+    name: string;
+    description?: string;
+    scope: ScopeCode;
+    permissions: string[];
+  }) => Promise<void>;
+}
+
+export default function RoleModal({
+  open,
+  mode,
+  role,
+  onCancel,
+  onSubmit,
+}: RoleModalProps) {
+  const [form] = Form.useForm();
+  const [saving, setSaving] = useState(false);
+  const isEdit = mode === 'edit';
+
+  useEffect(() => {
+    if (!open) return;
+    if (isEdit && role) {
+      form.setFieldsValue({
+        name: role.name,
+        description: role.description ?? '',
+        scope: role.scope,
+        permissions: role.permissions,
+      });
+    } else {
+      form.resetFields();
+      form.setFieldsValue({
+        scope: 'project',
+        permissions: ['project.overview.view'], // screenshot: sirf pehla checked
+      });
+    }
+  }, [open, isEdit, role, form]);
+
+  async function handleOk() {
+    try {
+      const values = await form.validateFields();
+      setSaving(true);
+      await onSubmit({
+        name: values.name,
+        description: values.description,
+        scope: values.scope,
+        permissions: values.permissions ?? [],
+      });
+    } catch {
+      // validation / submit error handled
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      className="role-modal"
+      title={isEdit && role ? `Edit role · ${role.name}` : 'Create role'}
+      width={920}
+      centered
+      onCancel={onCancel}
+      onOk={() => void handleOk()}
+      okText="OK"
+      cancelText="Cancel"
+      confirmLoading={saving}
+      okButtonProps={{ className: 'role-modal-ok' }}
+      destroyOnClose
+      styles={{
+        content: {
+          background: '#f3f4f6',
+          borderRadius: 10,
+          padding: '20px 24px 16px',
+        },
+        header: {
+          background: 'transparent',
+          marginBottom: 14,
+          padding: 0,
+        },
+        footer: {
+          marginTop: 18,
+          paddingTop: 0,
+          borderTop: 'none',
+        },
+        body: {
+          paddingTop: 4,
+        },
+      }}
+    >
+      <Form form={form} layout="vertical" requiredMark>
+        {/* Row 1: Role name + Assignment scope */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 22,
+          }}
+        >
+          <Form.Item
+            name="name"
+            label="Role name"
+            rules={[{ required: true, message: 'Role name is required' }]}
+            style={{ marginBottom: 12 }}
+          >
+            <Input
+              placeholder="e.g. Quality Reviewer"
+              disabled={isEdit}
+              style={{
+                height: 40,
+                borderRadius: 6,
+                background: '#f3f4f6',
+                borderColor: '#d1d5db',
+              }}
+            />
+          </Form.Item>
+
+          <Form.Item
+            name="scope"
+            label="Assignment scope"
+            style={{ marginBottom: 12 }}
+          >
+            <Select
+              disabled={isEdit}
+              style={{ width: '100%', height: 40 }}
+              options={[
+                { label: 'Platform', value: 'platform' },
+                { label: 'Project-wide', value: 'project' },
+                { label: 'Team / unit', value: 'team' },
+              ]}
+            />
+          </Form.Item>
+        </div>
+
+        {/* Row 2: Description */}
+        <Form.Item
+          name="description"
+          label="Description"
+          style={{ marginBottom: 14 }}
+        >
+          <Input.TextArea
+            rows={3}
+            style={{
+              borderRadius: 6,
+              background: '#f3f4f6',
+              borderColor: '#d1d5db',
+              minHeight: 84,
+            }}
+          />
+        </Form.Item>
+
+        {/* Permissions heading */}
+        <div
+          style={{
+            fontSize: 14,
+            fontWeight: 500,
+            color: '#374151',
+            margin: '4px 0 12px',
+          }}
+        >
+          Permissions
+        </div>
+
+        {/* 2x2 Permission cards */}
+        <Form.Item name="permissions" style={{ marginBottom: 0 }}>
+          <Checkbox.Group style={{ width: '100%' }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 18,
+              }}
+            >
+              {PERMISSION_GROUPS.map((group) => (
+                <div
+                  key={group.key}
+                  style={{
+                    background: '#ffffff',
+                    border: '1px solid #e5e7eb',
+                    borderRadius: 6,
+                    padding: '14px 18px 16px',
+                    minHeight: 176,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      letterSpacing: '0.04em',
+                      color: '#374151',
+                      marginBottom: 12,
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {group.title}
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                    }}
+                  >
+                    {group.permissions.map((perm) => (
+                      <Checkbox key={perm.code} value={perm.code}>
+                        <span style={{ fontSize: 13.5, color: '#374151' }}>
+                          {perm.label}
+                        </span>
+                      </Checkbox>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Checkbox.Group>
+        </Form.Item>
+      </Form>
+    </Modal>
+  );
+}
+```
+
+---
+
+2. src/features/roles/RolesPage.css — sirf modal wala hissa (bottom me daal dein)
+
+```css
+/* ================= ROLE MODAL EXACT SCREENSHOT LOOK ================= */
+
+.role-modal .ant-modal-title {
+  font-size: 17px !important;
+  font-weight: 600 !important;
+  color: #111827 !important;
+}
+
+.role-modal .ant-modal-close {
+  top: 18px !important;
+  inset-inline-end: 20px !important;
+  color: #374151 !important;
+}
+
+/* Labels */
+.role-modal .ant-form-item-label > label {
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  color: #374151 !important;
+}
+
+.role-modal .ant-form-item-required::before {
+  color: #dc2626 !important;
+}
+
+/* Inputs / Select / Textarea */
+.role-modal .ant-input,
+.role-modal .ant-select-selector,
+.role-modal textarea.ant-input {
+  background: #f3f4f6 !important;
+  border: 1px solid #d1d5db !important;
+  border-radius: 6px !important;
+  font-size: 13.5px !important;
+  color: #111827 !important;
+  box-shadow: none !important;
+}
+
+.role-modal .ant-input-disabled,
+.role-modal .ant-select-disabled .ant-select-selector {
+  background: #eceef1 !important;
+  color: #9ca3af !important;
+}
+
+.role-modal .ant-input::placeholder {
+  color: #9ca3af !important;
+}
+
+.role-modal .ant-select-selector {
+  height: 40px !important;
+  display: flex !important;
+  align-items: center !important;
+}
+
+.role-modal .ant-input:focus,
+.role-modal .ant-select-focused .ant-select-selector,
+.role-modal textarea.ant-input:focus {
+  border-color: #dc2626 !important;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.12) !important;
+}
+
+/* Checkboxes */
+.role-modal .ant-checkbox-wrapper {
+  margin-inline-start: 0 !important;
+  align-items: center !important;
+  line-height: 1.4 !important;
+}
+
+.role-modal .ant-checkbox-inner {
+  width: 16px !important;
+  height: 16px !important;
+  border-radius: 3px !important;
+  border-color: #d1d5db !important;
+  background: #ffffff !important;
+}
+
+.role-modal .ant-checkbox-checked .ant-checkbox-inner {
+  background-color: #dc2626 !important;
+  border-color: #dc2626 !important;
+}
+
+.role-modal .ant-checkbox-wrapper:hover .ant-checkbox-inner,
+.role-modal .ant-checkbox:hover .ant-checkbox-inner {
+  border-color: #dc2626 !important;
+}
+
+.role-modal .ant-checkbox-checked::after {
+  border-color: #dc2626 !important;
+}
+
+/* Footer buttons */
+.role-modal .ant-modal-footer {
+  display: flex !important;
+  justify-content: flex-end !important;
+  gap: 10px !important;
+}
+
+.role-modal .ant-modal-footer .ant-btn {
+  height: 36px !important;
+  padding: 0 18px !important;
+  border-radius: 6px !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+}
+
+.role-modal .ant-modal-footer .ant-btn-default {
+  background: #f3f4f6 !important;
+  border: 1px solid #d1d5db !important;
+  color: #111827 !important;
+}
+
+.role-modal .role-modal-ok.ant-btn-primary {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  color: #ffffff !important;
+  padding: 0 22px !important;
+  font-weight: 600 !important;
+}
+
+.role-modal .role-modal-ok.ant-btn-primary:hover {
+  background: #b91c1c !important;
+  border-color: #b91c1c !important;
+}
+```
+
+---
+
+3. RolesPage.tsx me use kaise karein
+
+Inline modal code hata kar sirf yeh import + render rakhein:
+
+```tsx
+import RoleModal from './RoleModal';
+
+// ...
+
+<RoleModal
+  open={modalOpen}
+  mode={modalMode}
+  role={editingRole}
+  onCancel={() => setModalOpen(false)}
+  onSubmit={handleSubmit}
+/>
+```
+
+⚠️ Browser tab me jo {PERMISSION_GROUPS... dikh raha tha, wo isliye aata hai jab PERMISSION_GROUPS ko galat jagah JSX me print kiya jata hai ya import missing hota hai. Upar wale RoleModal.tsx me sahi import { PERMISSION_GROUPS } from './permissionsCatalog' hai aur .map() se render ho raha hai — wo issue bhi fix ho jayega.
+
+---
+
+Exact screenshot match points:
+
+· ✅ Light grey modal surface (#f3f4f6)
+· ✅ Title Create role / Edit role · Project Admin
+· ✅ * Role name + Assignment scope 2-column row (scope disabled on edit)
+· ✅ Grey input/select/textarea with subtle border
+· ✅ Description full-width tall box
+· ✅ Permissions heading
+· ✅ 2×2 white cards (PROJECT WORKSPACE, PEOPLE AND ADMINISTRATION, DESIGN AND CONFIGURATION, OPERATIONS)
+· ✅ Only View project overview red-checked by default in Create
+· ✅ Red #dc2626 checkbox + OK button, grey Cancel button bottom-right
