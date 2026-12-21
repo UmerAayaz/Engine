@@ -1,0 +1,162 @@
+Yeh raha complete final code — sirf 2 files replace/add karni hain (RolesPage.tsx + naya RolesPage.css). Aapka poora backend logic (useRows, endpoints.roles.login, endpoints.roles.setPermissions, FormModal, PageHeader, Panel) bilkul waisa hi hai, bas design screenshot jaisa (Red theme + 2×2 permission cards) ho gaya hai.
+
+---
+
+1. src/features/roles/RolesPage.css (naya file)
+
+```css
+.roles-page {
+  color: #0f172a;
+}
+
+/* Red primary buttons */
+.roles-page .roles-new-btn.ant-btn-primary,
+.roles-page .ant-btn-primary {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  border-radius: 6px;
+  font-weight: 600;
+  box-shadow: none;
+}
+.roles-page .roles-new-btn.ant-btn-primary:hover,
+.roles-page .ant-btn-primary:hover {
+  background: #b91c1c !important;
+  border-color: #b91c1c !important;
+}
+
+/* Red link buttons */
+.roles-page .ant-btn-link {
+  color: #dc2626 !important;
+}
+.roles-page .ant-btn-link:hover {
+  color: #b91c1c !important;
+}
+
+/* Red checkboxes */
+.roles-page .ant-checkbox-checked .ant-checkbox-inner {
+  background-color: #dc2626 !important;
+  border-color: #dc2626 !important;
+}
+.roles-page .ant-checkbox-wrapper:hover .ant-checkbox-inner,
+.roles-page .ant-checkbox:hover .ant-checkbox-inner {
+  border-color: #dc2626 !important;
+}
+
+/* Red tabs */
+.roles-page .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: #dc2626 !important;
+}
+.roles-page .ant-tabs-ink-bar {
+  background: #dc2626 !important;
+}
+
+/* Flat tables (screenshot look) */
+.roles-page .ant-table {
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.roles-page .ant-table-thead > tr > th {
+  background: #f8fafc !important;
+  font-weight: 600;
+  font-size: 12.5px;
+  color: #475569 !important;
+  border-bottom: 1px solid #e5e7eb !important;
+  text-transform: none;
+}
+.roles-page .ant-table-tbody > tr > td {
+  border-bottom: 1px solid #f1f5f9 !important;
+  font-size: 13.5px;
+}
+.roles-page .ant-table-tbody > tr:hover > td {
+  background: #fafafa !important;
+}
+
+.role-edit-link.ant-btn-link {
+  color: #dc2626 !important;
+  font-size: 13px !important;
+  padding: 0 !important;
+}
+
+/* 2x2 permission cards */
+.perm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+
+.perm-card {
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 12px 14px 14px;
+  background: #ffffff;
+}
+
+.perm-card-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #475569;
+  margin-bottom: 10px;
+  text-transform: uppercase;
+}
+
+.perm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.perm-list .ant-checkbox-wrapper {
+  margin-inline-start: 0 !important;
+  font-size: 13px;
+  color: #334155;
+  align-items: flex-start;
+}
+
+/* FormModal is portal-rendered so global modal override needed */
+.ant-modal .ant-btn-primary {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.ant-modal .ant-btn-primary:hover {
+  background: #b91c1c !important;
+  border-color: #b91c1c !important;
+}
+.ant-modal .ant-checkbox-checked .ant-checkbox-inner {
+  background-color: #dc2626 !important;
+  border-color: #dc2626 !important;
+}
+.ant-modal .ant-checkbox-wrapper:hover .ant-checkbox-inner {
+  border-color: #dc2626 !important;
+}
+
+/* Red radio / focus accents */
+.roles-page .ant-select-focused .ant-select-selector,
+.roles-page .ant-input:focus,
+.roles-page .ant-input-focused {
+  border-color: #dc2626 !important;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.12) !important;
+}
+```
+
+---
+
+2. src/features/roles/RolesPage.tsx (replace old file)
+
+```tsx
+                2026 Key Achievements
+
+1. Customer 360 CRM
+
+- Contributed to the development of Customer 360 CRM using React and .NET.
+- Developed and integrated multiple modules to improve customer information management and accessibility.
+- Worked on UI development, API integration, data handling, and functional enhancements.
+
+2. Workflow Engine
+
+- Contributed to the development of a configurable Workflow Engine using React and .NET.
+- Developed modules for Workflow Management, Business Calendars, Holiday Management, Working Hours, Forms, Field Library, Team Setup, and Data Sources.
+- Implemented API integrations and reusable components to improve application functionality and maintainability.changes[p.permissi
