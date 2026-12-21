@@ -1,10 +1,15 @@
-Yeh raha updated code — isi RolesPage.tsx file ke andar modal me ek naya dropdown (Copy permissions from role) add kar diya hai aur Assignment scope bhi rakha hua hai.
 
-Jab bhi aap dropdown se koi role (jaise Project Admin, Viewer, Team Lead etc.) select karenge, uski saari permissions automatically niche 2×2 checkbox grid me tick ho jayengi — phir aap chahein to manually adjust karke OK / Save kar sakte hain.
+Ab Edit rights modal me bhi Role name change kar sakte hain. Iske liye RolesPage.tsx me 3 choti changes ki hain:
+
+1. Role name input se disabled={isEdit} hata diya.
+2. Edit submit karte waqt backend ko naya name bheja ja raha hai (pehle editingRole.name ja raha tha).
+3. Local roles list me bhi naya name update ho raha hai.
+
+RolesPage.css aur permissionsCatalog.ts me koi change nahi.
 
 ---
 
-1. src/features/roles/RolesPage.tsx
+Updated src/features/roles/RolesPage.tsx
 
 ```tsx
 import { useEffect, useMemo, useState } from 'react';
@@ -140,13 +145,15 @@ export default function RolesPage({
       ]);
       message.success('Role created');
     } else if (editingRole) {
+      const newCode =
+        editingRole.code ??
+        name.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+
       try {
         await request('POST', endpoints.roles.save, {
           id: editingRole.id,
-          name: editingRole.name,
-          code:
-            editingRole.code ??
-            editingRole.name.toUpperCase().replace(/[^A-Z0-9]+/g, '_'),
+          name, // <-- updated name bhej rahe hain
+          code: newCode,
           userId,
         });
         await records.reload();
@@ -154,11 +161,14 @@ export default function RolesPage({
         message.error(errorText(e));
         throw e;
       }
+
       setLocalRoles((prev) =>
         prev.map((r) =>
           r.id === editingRole.id
             ? {
                 ...r,
+                name, // <-- UI list me bhi name update
+                code: newCode,
                 description: values.description,
                 permissions: values.permissions,
               }
@@ -270,7 +280,6 @@ export default function RolesPage({
         </div>
       </Panel>
 
-      {/* Modal — same file me */}
       <RoleModal
         open={modalOpen}
         mode={modalMode}
@@ -331,7 +340,6 @@ function RoleModal({
     }
   }, [open, isEdit, role, form]);
 
-  // Dropdown se role select karte hi uski saari permissions map ho jayengi
   function handleCopyPermissions(selectedRoleId: string | undefined) {
     setCopyFromRoleId(selectedRoleId);
     if (!selectedRoleId) return;
@@ -353,7 +361,7 @@ function RoleModal({
         permissions: values.permissions ?? [],
       });
     } catch {
-      // validation / submit error handled
+      // handled
     } finally {
       setSaving(false);
     }
@@ -395,7 +403,6 @@ function RoleModal({
       }}
     >
       <Form form={form} layout="vertical" requiredMark>
-        {/* Row 1: Role name + Assignment scope + Copy permissions from role */}
         <div
           style={{
             display: 'grid',
@@ -411,7 +418,7 @@ function RoleModal({
           >
             <Input
               placeholder="e.g. Quality Reviewer"
-              disabled={isEdit}
+              /* disabled={isEdit} hata diya — ab edit me bhi change hoga */
               style={{
                 height: 40,
                 borderRadius: 6,
@@ -457,7 +464,6 @@ function RoleModal({
           </Form.Item>
         </div>
 
-        {/* Row 2: Description */}
         <Form.Item
           name="description"
           label="Description"
@@ -474,7 +480,6 @@ function RoleModal({
           />
         </Form.Item>
 
-        {/* Permissions heading */}
         <div
           style={{
             fontSize: 14,
@@ -486,7 +491,6 @@ function RoleModal({
           Permissions
         </div>
 
-        {/* 2x2 Permission cards */}
         <Form.Item name="permissions" style={{ marginBottom: 0 }}>
           <Checkbox.Group style={{ width: '100%' }}>
             <div
@@ -548,9 +552,31 @@ function RoleModal({
 
 ---
 
-2. src/features/roles/RolesPage.css (same as before — koi change nahi chahiye, bas confirm kar lein)
+Ab Edit Rights me kya hoga:
 
-```css
+· Role name editable hai (change kar sakte hain).
+· Duplicate name check ab edit me bhi lagta hai (same naam kisi aur role ka ho to error).
+· OK dabate hi backend POST roles/save me naya name jayega aur list me turant update dikhega.
+· Assignment scope edit me disabled hi rahega (protected, jaisa footer note me bhi likha hai).
+· Copy permissions from dropdown dono modes me kaam karega — select karte hi permissions auto-check ho jayengi.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+..
 .roles-page {
   padding: 4px 0 24px;
   color: #0f172a;
@@ -760,11 +786,3 @@ function RoleModal({
   background: #b91c1c !important;
   border-color: #b91c1c !important;
 }
-```
-
----
-
-Kaise kaam karega:
-
-1. Create role modal me top row me 3 cheezein hain:
-   · Role nam
