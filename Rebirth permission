@@ -1,18 +1,288 @@
-Modal ko exact screenshot jaisa banane ke liye yeh updated RoleModal.tsx aur CSS use karein. Ismein Ant Design ke styles prop + portal-safe classes use kiye gaye hain taaki koi global CSS override na kare.
+Theek hai — koi alag RoleModal.tsx nahi banayenge. Pura modal usi RolesPage.tsx ke andar hai, aur styling RolesPage.css me hai.
+
+Sirf 2 files replace karein (permissionsCatalog.ts pichle wale jaisa hi rehne dein):
 
 ---
 
-1. src/features/roles/RoleModal.tsx
+1. src/features/roles/RolesPage.tsx (modal isi file ke andar)
 
 ```tsx
-import { useEffect, useState } from 'react';
-import { Checkbox, Form, Input, Modal, Select } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  App,
+  Button,
+  Checkbox,
+  Form,
+  Input,
+  Modal,
+  Select,
+} from 'antd';
+import { PlusOutlined } from '@ant-design/icons';
+import { PageHeader, Panel } from '../../components/UI';
+import { GridTable, type GridColumn } from '../../components/GridTable';
+import { useRows } from '../../api/useRows';
+import { request, errorText } from '../../api/httpClient';
+import { endpoints } from '../../api/endpoints';
+import {
+  INITIAL_ROLES,
   PERMISSION_GROUPS,
+  SCOPE_LABELS,
   type RoleRecord,
   type ScopeCode,
 } from './permissionsCatalog';
 import './RolesPage.css';
+
+export default function RolesPage({
+  userId,
+  initialProjectId,
+}: {
+  userId: number;
+  initialProjectId?: number;
+}) {
+  const projectId = initialProjectId ?? 0;
+  const records = useRows(
+    endpoints.roles.list,
+    { projectId: projectId || undefined },
+    'GET',
+  );
+  const { message } = App.useApp();
+
+  const [localRoles, setLocalRoles] = useState<RoleRecord[]>(INITIAL_ROLES);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
+  const [editingRole, setEditingRole] = useState<RoleRecord | null>(null);
+
+  // Backend roles ko built-in catalog ke saath merge karo
+  useEffect(() => {
+    if (!records.rows.length) return;
+    setLocalRoles((prev) => {
+      const byName = new Map(prev.map((r) => [r.name.toLowerCase(), r]));
+      for (const row of records.rows) {
+        const name = String(row.name ?? '').trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        const existing = byName.get(key);
+        if (existing) {
+          byName.set(key, {
+            ...existing,
+            id: row.id ?? existing.id,
+            code: row.code ? String(row.code) : existing.code,
+          });
+        } else {
+          byName.set(key, {
+            id: row.id ?? `custom-${Date.now()}`,
+            name,
+            code: row.code ? String(row.code) : '',
+            scope: 'project',
+            permissions: ['project.overview.view'],
+            isBuiltIn: false,
+          });
+        }
+      }
+      return Array.from(byName.values());
+    });
+  }, [records.rows]);
+
+  function openCreate() {
+    setModalMode('create');
+    setEditingRole(null);
+    setModalOpen(true);
+  }
+
+  function openEdit(role: RoleRecord) {
+    if (role.locked) return;
+    setModalMode('edit');
+    setEditingRole(role);
+    setModalOpen(true);
+  }
+
+  async function handleSubmit(values: {
+    name: string;
+    description?: string;
+    scope: ScopeCode;
+    permissions: string[];
+  }) {
+    const name = values.name.trim();
+    if (!name) throw new Error('Role name is required');
+
+    const duplicate = localRoles.some(
+      (r) =>
+        r.name.toLowerCase() === name.toLowerCase() &&
+        (!editingRole || r.id !== editingRole.id),
+    );
+    if (duplicate) throw new Error('A role with this name already exists.');
+
+    if (modalMode === 'create') {
+      const code = name.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+      try {
+        await request('POST', endpoints.roles.save, {
+          id: 0,
+          name,
+          code,
+          userId,
+        });
+        await records.reload();
+      } catch (e) {
+        message.error(errorText(e));
+        throw e;
+      }
+      setLocalRoles((prev) => [
+        ...prev,
+        {
+          id: `custom-${Date.now()}`,
+          name,
+          code,
+          description: values.description,
+          scope: values.scope,
+          permissions: values.permissions,
+          isBuiltIn: false,
+        },
+      ]);
+      message.success('Role created');
+    } else if (editingRole) {
+      try {
+        await request('POST', endpoints.roles.save, {
+          id: editingRole.id,
+          name: editingRole.name,
+          code:
+            editingRole.code ??
+            editingRole.name.toUpperCase().replace(/[^A-Z0-9]+/g, '_'),
+          userId,
+        });
+        await records.reload();
+      } catch (e) {
+        message.error(errorText(e));
+        throw e;
+      }
+      setLocalRoles((prev) =>
+        prev.map((r) =>
+          r.id === editingRole.id
+            ? {
+                ...r,
+                description: values.description,
+                permissions: values.permissions,
+              }
+            : r,
+        ),
+      );
+      message.success('Role updated');
+    }
+    setModalOpen(false);
+  }
+
+  const columns: GridColumn<RoleRecord>[] = useMemo(
+    () => [
+      {
+        key: 'name',
+        title: 'Role',
+        width: '2.1fr',
+        render: (v) => (
+          <span style={{ fontWeight: 600, color: '#0f172a' }}>{String(v)}</span>
+        ),
+      },
+      {
+        key: 'scope',
+        title: 'Scope',
+        width: '1.25fr',
+        render: (v) => (
+          <span className="role-scope-tag">
+            {SCOPE_LABELS[v as ScopeCode] ?? String(v)}
+          </span>
+        ),
+      },
+      {
+        key: 'permissions',
+        title: 'Rights',
+        width: '1.35fr',
+        render: (v) => (
+          <span style={{ color: '#334155' }}>
+            {(v as string[]).length} permissions
+          </span>
+        ),
+      },
+      {
+        key: 'isBuiltIn',
+        title: 'Type',
+        width: '1fr',
+        render: (v) => (
+          <span style={{ color: '#334155' }}>
+            {v ? 'Built-in' : 'Custom'}
+          </span>
+        ),
+      },
+      {
+        key: 'id',
+        title: '',
+        width: '0.85fr',
+        render: (_v, row) => (
+          <button
+            type="button"
+            className={`role-edit-link${row.locked ? ' disabled' : ''}`}
+            disabled={row.locked}
+            onClick={() => openEdit(row)}
+          >
+            Edit rights
+          </button>
+        ),
+      },
+    ],
+    [],
+  );
+
+  return (
+    <div className="roles-page">
+      <div className="roles-header">
+        <PageHeader
+          title="Roles and rights"
+          subtitle="Maintain reusable role definitions, project permissions and team-level responsibilities."
+        />
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          className="roles-new-btn"
+          onClick={openCreate}
+        >
+          New role
+        </Button>
+      </div>
+
+      <Panel>
+        {records.error && (
+          <div style={{ color: '#dc2626', marginBottom: 12, fontSize: 13 }}>
+            {records.error}
+          </div>
+        )}
+
+        <GridTable<RoleRecord>
+          columns={columns}
+          rows={localRoles}
+          rowKey="id"
+          loading={records.loading}
+          pageSize={100}
+          minWidth={900}
+          width="100%"
+        />
+
+        <div className="roles-footer-note">
+          Platform Admin retains full access. Built-in role permissions are
+          editable; system role names and scopes are protected. Existing
+          administrator-only operations still require the administrator role.
+        </div>
+      </Panel>
+
+      {/* Modal — isi file ke andar */}
+      <RoleModal
+        open={modalOpen}
+        mode={modalMode}
+        role={editingRole}
+        onCancel={() => setModalOpen(false)}
+        onSubmit={handleSubmit}
+      />
+    </div>
+  );
+}
+
+/* ---------------- Modal (same file, not exported) ---------------- */
 
 interface RoleModalProps {
   open: boolean;
@@ -27,7 +297,7 @@ interface RoleModalProps {
   }) => Promise<void>;
 }
 
-export default function RoleModal({
+function RoleModal({
   open,
   mode,
   role,
@@ -51,7 +321,7 @@ export default function RoleModal({
       form.resetFields();
       form.setFieldsValue({
         scope: 'project',
-        permissions: ['project.overview.view'], // screenshot: sirf pehla checked
+        permissions: ['project.overview.view'],
       });
     }
   }, [open, isEdit, role, form]);
@@ -109,7 +379,7 @@ export default function RoleModal({
       }}
     >
       <Form form={form} layout="vertical" requiredMark>
-        {/* Row 1: Role name + Assignment scope */}
+        {/* Role name + Assignment scope */}
         <div
           style={{
             display: 'grid',
@@ -152,7 +422,7 @@ export default function RoleModal({
           </Form.Item>
         </div>
 
-        {/* Row 2: Description */}
+        {/* Description */}
         <Form.Item
           name="description"
           label="Description"
@@ -243,10 +513,115 @@ export default function RoleModal({
 
 ---
 
-2. src/features/roles/RolesPage.css — sirf modal wala hissa (bottom me daal dein)
+2. src/features/roles/RolesPage.css (complete)
 
 ```css
-/* ================= ROLE MODAL EXACT SCREENSHOT LOOK ================= */
+.roles-page {
+  padding: 4px 0 24px;
+  color: #0f172a;
+}
+
+.roles-page .roles-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+/* Red New role button */
+.roles-page .roles-new-btn.ant-btn-primary {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  border-radius: 6px;
+  height: 36px;
+  padding: 0 14px;
+  font-weight: 600;
+  box-shadow: none;
+}
+.roles-page .roles-new-btn.ant-btn-primary:hover {
+  background: #b91c1c !important;
+  border-color: #b91c1c !important;
+}
+
+/* Flat table matching screenshot */
+.roles-page .grid-table-wrapper {
+  border-radius: 6px;
+  border: 1px solid #e5e7eb;
+  box-shadow: none;
+}
+.roles-page .grid-table-header {
+  background: #f8fafc;
+  border-bottom: 1px solid #e5e7eb;
+  min-height: 44px;
+}
+.roles-page .grid-table-header-cell {
+  text-transform: none;
+  font-weight: 600;
+  font-size: 12.5px;
+  color: #475569;
+  letter-spacing: 0;
+  padding: 12px 18px;
+}
+.roles-page .grid-table-row {
+  min-height: 54px;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 13.5px;
+}
+.roles-page .grid-table-row:nth-child(even) {
+  background: #ffffff;
+}
+.roles-page .grid-table-row:hover {
+  background: #fafafa;
+}
+.roles-page .grid-table-cell {
+  padding: 10px 18px;
+  font-size: 13.5px;
+}
+.roles-page .grid-table-pagination {
+  display: none;
+}
+
+.role-scope-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 11.5px;
+  color: #475569;
+  font-weight: 500;
+}
+
+.role-edit-link {
+  color: #dc2626;
+  font-size: 13px;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+}
+.role-edit-link:hover {
+  text-decoration: underline;
+}
+.role-edit-link.disabled {
+  color: #cbd5e1;
+  cursor: default;
+  pointer-events: none;
+  text-decoration: none;
+}
+
+.roles-footer-note {
+  margin-top: 16px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+/* ================= ROLE MODAL (screenshot look) ================= */
 
 .role-modal .ant-modal-title {
   font-size: 17px !important;
@@ -266,7 +641,6 @@ export default function RoleModal({
   font-weight: 500 !important;
   color: #374151 !important;
 }
-
 .role-modal .ant-form-item-required::before {
   color: #dc2626 !important;
 }
@@ -282,23 +656,19 @@ export default function RoleModal({
   color: #111827 !important;
   box-shadow: none !important;
 }
-
 .role-modal .ant-input-disabled,
 .role-modal .ant-select-disabled .ant-select-selector {
   background: #eceef1 !important;
   color: #9ca3af !important;
 }
-
 .role-modal .ant-input::placeholder {
   color: #9ca3af !important;
 }
-
 .role-modal .ant-select-selector {
   height: 40px !important;
   display: flex !important;
   align-items: center !important;
 }
-
 .role-modal .ant-input:focus,
 .role-modal .ant-select-focused .ant-select-selector,
 .role-modal textarea.ant-input:focus {
@@ -312,7 +682,6 @@ export default function RoleModal({
   align-items: center !important;
   line-height: 1.4 !important;
 }
-
 .role-modal .ant-checkbox-inner {
   width: 16px !important;
   height: 16px !important;
@@ -320,17 +689,14 @@ export default function RoleModal({
   border-color: #d1d5db !important;
   background: #ffffff !important;
 }
-
 .role-modal .ant-checkbox-checked .ant-checkbox-inner {
   background-color: #dc2626 !important;
   border-color: #dc2626 !important;
 }
-
 .role-modal .ant-checkbox-wrapper:hover .ant-checkbox-inner,
 .role-modal .ant-checkbox:hover .ant-checkbox-inner {
   border-color: #dc2626 !important;
 }
-
 .role-modal .ant-checkbox-checked::after {
   border-color: #dc2626 !important;
 }
@@ -341,7 +707,6 @@ export default function RoleModal({
   justify-content: flex-end !important;
   gap: 10px !important;
 }
-
 .role-modal .ant-modal-footer .ant-btn {
   height: 36px !important;
   padding: 0 18px !important;
@@ -350,13 +715,11 @@ export default function RoleModal({
   font-weight: 500 !important;
   box-shadow: none !important;
 }
-
 .role-modal .ant-modal-footer .ant-btn-default {
   background: #f3f4f6 !important;
   border: 1px solid #d1d5db !important;
   color: #111827 !important;
 }
-
 .role-modal .role-modal-ok.ant-btn-primary {
   background: #dc2626 !important;
   border-color: #dc2626 !important;
@@ -364,7 +727,6 @@ export default function RoleModal({
   padding: 0 22px !important;
   font-weight: 600 !important;
 }
-
 .role-modal .role-modal-ok.ant-btn-primary:hover {
   background: #b91c1c !important;
   border-color: #b91c1c !important;
@@ -373,36 +735,12 @@ export default function RoleModal({
 
 ---
 
-3. RolesPage.tsx me use kaise karein
+Files status
 
-Inline modal code hata kar sirf yeh import + render rakhein:
+File Action
+src/features/roles/RolesPage.tsx Replace (modal isi file me hai)
+src/features/roles/RolesPage.css Replace
+src/features/roles/permissionsCatalog.ts Same as before
+RoleModal.tsx Banane ki zarurat nahi — delete kar dein agar ban gayi ho
 
-```tsx
-import RoleModal from './RoleModal';
-
-// ...
-
-<RoleModal
-  open={modalOpen}
-  mode={modalMode}
-  role={editingRole}
-  onCancel={() => setModalOpen(false)}
-  onSubmit={handleSubmit}
-/>
-```
-
-⚠️ Browser tab me jo {PERMISSION_GROUPS... dikh raha tha, wo isliye aata hai jab PERMISSION_GROUPS ko galat jagah JSX me print kiya jata hai ya import missing hota hai. Upar wale RoleModal.tsx me sahi import { PERMISSION_GROUPS } from './permissionsCatalog' hai aur .map() se render ho raha hai — wo issue bhi fix ho jayega.
-
----
-
-Exact screenshot match points:
-
-· ✅ Light grey modal surface (#f3f4f6)
-· ✅ Title Create role / Edit role · Project Admin
-· ✅ * Role name + Assignment scope 2-column row (scope disabled on edit)
-· ✅ Grey input/select/textarea with subtle border
-· ✅ Description full-width tall box
-· ✅ Permissions heading
-· ✅ 2×2 white cards (PROJECT WORKSPACE, PEOPLE AND ADMINISTRATION, DESIGN AND CONFIGURATION, OPERATIONS)
-· ✅ Only View project overview red-checked by default in Create
-· ✅ Red #dc2626 checkbox + OK button, grey Cancel button bottom-right
+Browser me jo {PERMISSION_GROUPS dikh raha tha wo isliye aata tha jab object ko seedha JSX me render kiya jata hai — ab PERMISSION_GROUPS.map(...) se render ho raha hai, wo issue bhi khatam ho jayega.
