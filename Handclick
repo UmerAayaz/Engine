@@ -1,0 +1,123 @@
+async function handleSubmit(values: {
+  name: string;
+  description?: string;
+  scope: ScopeCode;
+  permissionIds: string[];
+  catalogue: PermissionDto[];
+}) {
+  const name = values.name.trim();
+
+  if (!name) {
+    throw new Error('Role name is required');
+  }
+
+  const duplicate = roles.some(
+    (r) =>
+      r.roleName.toLowerCase() === name.toLowerCase() &&
+      (!editingRole || r.roleId !== editingRole.roleId),
+  );
+
+  if (duplicate) {
+    throw new Error('A role with this name already exists.');
+  }
+
+  const code =
+    modalMode === 'edit' && editingRole?.roleCode
+      ? editingRole.roleCode
+      : name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+  let targetRoleId = 0;
+
+  try {
+    // STEP 1: SAVE ROLE
+
+    if (modalMode === 'create') {
+      const saveResponse = await request<any>(
+        'POST',
+        endpoints.roles.save,
+        {
+          id: 0,
+          name,
+          code,
+          userId,
+        },
+      );
+
+      const responseData = saveResponse?.data ?? saveResponse;
+
+      targetRoleId =
+        typeof responseData === 'number'
+          ? responseData
+          : Number(
+              responseData?.roleId ??
+              responseData?.id ??
+              responseData?.data?.roleId ??
+              responseData?.data?.id ??
+              0
+            );
+
+      if (!targetRoleId) {
+        throw new Error(
+          'Role saved, but RoleId was not returned by API.'
+        );
+      }
+    } else if (editingRole) {
+      targetRoleId = editingRole.roleId;
+
+      // Update role name only when changed
+      if (name !== editingRole.roleName) {
+        await request<any>(
+          'POST',
+          endpoints.roles.save,
+          {
+            id: editingRole.roleId,
+            name,
+            code,
+            userId,
+          },
+        );
+      }
+    }
+
+    // STEP 2: SAVE PERMISSIONS
+
+    const selectedPermissions = new Set(
+      values.permissionIds.map(String)
+    );
+
+    const permissionsPayload = values.catalogue.map((permission) => ({
+      permissionId: permission.permissionId,
+      isVisible: selectedPermissions.has(
+        String(permission.permissionId)
+      ),
+    }));
+
+    await request<any>(
+      'POST',
+      endpoints.roles.setPermissions,
+      {
+        projectId: selectedProjectId || null,
+        roleId: targetRoleId,
+        permissions: permissionsPayload,
+        userId,
+      },
+    );
+
+    // STEP 3: SUCCESS
+
+    message.success(
+      modalMode === 'create'
+        ? 'Role created successfully'
+        : 'Role updated successfully'
+    );
+
+    setModalOpen(false);
+
+    // Refresh GET APIs
+    await loadRoles();
+
+  } catch (error) {
+    message.error(errorText(error));
+    throw error;
+  }
+}
