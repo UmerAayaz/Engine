@@ -1,0 +1,813 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  App,
+  Button,
+  Checkbox,
+  Form,
+  Input,
+  Modal,
+  Select,
+  Space,
+} from 'antd';
+import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { PageHeader, Panel } from '../../components/UI';
+import { GridTable, type GridColumn } from '../../components/GridTable';
+import { useRows } from '../../api/useRows';
+import { request, errorText } from '../../api/httpClient';
+import { endpoints } from '../../api/endpoints';
+import './RolesPage.css';
+
+/* ---------------- Local types & helpers ---------------- */
+
+type ScopeCode = 'platform' | 'project' | 'team';
+
+const SCOPE_LABELS: Record<ScopeCode, string> = {
+  platform: 'Platform',
+  project: 'Project',
+  team: 'Team / unit',
+};
+
+interface BackendUser {
+  id: number;
+  name: string;
+  roleId: number;
+  role: string;
+}
+
+interface BackendPermission {
+  permissionId: number;
+  permissionName: string;
+  isVisible: boolean;
+  path?: string;
+  icon?: string;
+}
+
+interface LoginData {
+  user: BackendUser;
+  permissions: BackendPermission[];
+}
+
+interface ApiEnvelope<T> {
+  isSuccess?: boolean;
+  message?: string;
+  data?: T;
+}
+
+interface UiRole {
+  id: number | string;
+  name: string;
+  code?: string;
+  description?: string;
+  scope: ScopeCode;
+  permissions: string[]; // visible permissionIds (string)
+  apiPermissions: BackendPermission[];
+  isBuiltIn: boolean;
+  locked?: boolean;
+  sampleUsername?: string;
+}
+
+function unwrap<T>(res: any): T {
+  if (res && typeof res === 'object' && 'data' in res && 'isSuccess' in res) {
+    return res.data as T;
+  }
+  return res as T;
+}
+
+function extractRows(res: any): any[] {
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res?.data)) return res.data;
+  if (Array.isArray(res?.data?.rows)) return res.data.rows;
+  if (Array.isArray(res?.data?.data)) return res.data.data;
+  if (Array.isArray(res?.rows)) return res.rows;
+  return [];
+}
+
+function inferScope(roleName: string): ScopeCode {
+  const n = (roleName ?? '').toLowerCase();
+  if (n.includes('platform')) return 'platform';
+  if (n.includes('project')) return 'project';
+  return 'team';
+}
+
+/* Live permissions → 4 groups for 2x2 cards */
+function buildPermissionGroups(permissions: BackendPermission[]) {
+  const buckets: BackendPermission[][] = [[], [], [], []];
+
+  permissions.forEach((p, idx) => {
+    const path = (p.path ?? '').toLowerCase();
+    const name = (p.permissionName ?? '').toLowerCase();
+    let g = idx % 4;
+
+    if (
+      path.includes('project') ||
+      path.includes('case') ||
+      path.includes('report') ||
+      name.includes('overview') ||
+      name.includes('case')
+    ) {
+      g = 0;
+    } else if (
+      path.includes('user') ||
+      path.includes('team') ||
+      path.includes('role') ||
+      path.includes('setting')
+    ) {
+      g = 1;
+    } else if (
+      path.includes('form') ||
+      path.includes('workflow') ||
+      path.includes('lookup') ||
+      path.includes('design') ||
+      path.includes('calendar')
+    ) {
+      g = 2;
+    } else if (
+      path.includes('audit') ||
+      path.includes('notif') ||
+      path.includes('history') ||
+      path.includes('data') ||
+      path.includes('log')
+    ) {
+      g = 3;
+    }
+    buckets[g].push(p);
+  });
+
+  const titles = [
+    'PROJECT WORKSPACE',
+    'PEOPLE AND ADMINISTRATION',
+    'DESIGN AND CONFIGURATION',
+    'OPERATIONS',
+  ];
+
+  return titles
+    .map((title, i) => ({
+      key: `g-${i}`,
+      title,
+      permissions: buckets[i].map((p) => ({
+        code: String(p.permissionId),
+        label: p.permissionName,
+      })),
+    }))
+    .filter((g) => g.permissions.length > 0);
+}
+
+/* ---------------- Main Page ---------------- */
+
+export default function RolesPage({
+  userId,
+  initialProjectId,
+}: {
+  userId: number;
+  initialProjectId?: number;
+}) {
+  const projectId = initialProjectId ?? 0;
+  const { message } = App.useApp();
+
+  // Roles list (existing roles-get API)
+  const records = useRows(
+    endpoints.roles.list,
+    { projectId: projectId || undefined },
+    'GET',
+  );
+
+  const [users, setUsers] = useState<BackendUser[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+
+  const [uiRoles, setUiRoles] = useState<UiRole[]>([]);
+  const [catalogue, setCatalogue] = useState<BackendPermission[]>([]);
+  const [loadingPerms, setLoadingPerms] = useState(false);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
+  const [editingRole, setEditingRole] = useState<UiRole | null>(null);
+
+  /* 1. Load users (users-get) */
+  const loadUsers = useCallback(async () => {
+    setLoadingUsers(true);
+    try {
+      const raw = await request<ApiEnvelope<BackendUser[]>>(
+        'GET',
+        endpoints.roles.users,
+      );
+      const list = unwrap<BackendUser[]>(raw) ?? [];
+      setUsers(Array.isArray(list) ? list : []);
+    } catch (e) {
+      message.error(errorText(e));
+    } finally {
+      setLoadingUsers(false);
+    }
+  }, [message]);
+
+  useEffect(() => {
+    void loadUsers();
+  }, [loadUsers]);
+
+  /* 2. For each role, fetch its permissions via user-login */
+  useEffect(() => {
+    let cancelled = false;
+
+    async function buildRoles() {
+      const rows = records.rows ?? [];
+      if (!rows.length) {
+        if (!cancelled) setUiRoles([]);
+        return;
+      }
+      setLoadingPerms(true);
+
+      let fallbackCatalogue: BackendPermission[] = [];
+
+      try {
+        const built = await Promise.all(
+          rows.map(async (row) => {
+            const roleName = String(row.name ?? '');
+            const roleId = Number(row.id);
+
+            const matchUser =
+              users.find((u) => Number(u.roleId) === roleId) ??
+              users.find(
+                (u) =>
+                  (u.role ?? '').toLowerCase() === roleName.toLowerCase(),
+              );
+
+            let perms: BackendPermission[] = [];
+            let sampleUsername: string | undefined;
+
+            if (matchUser) {
+              sampleUsername = matchUser.name;
+              try {
+                const loginRes = await request<ApiEnvelope<LoginData>>(
+                  'GET',
+                  endpoints.roles.login,
+                  {
+                    projectId: projectId || undefined,
+                    Username: matchUser.name,
+                  },
+                );
+                const data = unwrap<LoginData>(loginRes);
+                perms = data?.permissions ?? [];
+                if (!fallbackCatalogue.length && perms.length) {
+                  fallbackCatalogue = perms;
+                }
+              } catch {
+                perms = [];
+              }
+            }
+
+            const uiRole: UiRole = {
+              id: row.id,
+              name: roleName,
+              code: row.code ? String(row.code) : '',
+              scope: inferScope(roleName),
+              permissions: perms
+                .filter((p) => p.isVisible)
+                .map((p) => String(p.permissionId)),
+              apiPermissions: perms,
+              isBuiltIn: true,
+              locked: roleName.toLowerCase() === 'platform admin',
+              sampleUsername,
+            };
+            return uiRole;
+          }),
+        );
+
+        if (cancelled) return;
+        setUiRoles(built);
+        if (fallbackCatalogue.length) {
+          setCatalogue(fallbackCatalogue);
+        }
+      } finally {
+        if (!cancelled) setLoadingPerms(false);
+      }
+    }
+
+    void buildRoles();
+    return () => {
+      cancelled = true;
+    };
+  }, [records.rows, users, projectId]);
+
+  function openCreate() {
+    setModalMode('create');
+    setEditingRole(null);
+    setModalOpen(true);
+  }
+
+  function openEdit(role: UiRole) {
+    if (role.locked) return;
+    setModalMode('edit');
+    setEditingRole(role);
+    setModalOpen(true);
+  }
+
+  /* 3. Save role + permissions */
+  async function handleSubmit(values: {
+    name: string;
+    description?: string;
+    scope: ScopeCode;
+    permissionIds: string[];
+  }) {
+    const name = values.name.trim();
+    if (!name) throw new Error('Role name is required');
+
+    const duplicate = uiRoles.some(
+      (r) =>
+        r.name.toLowerCase() === name.toLowerCase() &&
+        (!editingRole || String(r.id) !== String(editingRole.id)),
+    );
+    if (duplicate) throw new Error('A role with this name already exists.');
+
+    const code = name.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+
+    try {
+      let targetRoleId = 0;
+
+      if (modalMode === 'create') {
+        await request('POST', endpoints.roles.save, {
+          id: 0,
+          name,
+          code,
+          userId,
+        });
+      } else if (editingRole) {
+        await request('POST', endpoints.roles.save, {
+          id: editingRole.id,
+          name,
+          code: editingRole.code || code,
+          userId,
+        });
+        targetRoleId = Number(editingRole.id);
+      }
+
+      // Reload roles list
+      await records.reload();
+
+      // For new role, resolve its id from fresh list
+      if (modalMode === 'create') {
+        try {
+          const freshRaw = await request<any>('GET', endpoints.roles.list, {
+            projectId: projectId || undefined,
+          });
+          const freshRows = extractRows(freshRaw);
+          const created = freshRows.find(
+            (r: any) => String(r.name ?? '').toLowerCase() === name.toLowerCase(),
+          );
+          if (created?.id != null) {
+            targetRoleId = Number(created.id);
+          }
+        } catch {
+          // ignore; role saved but couldn't resolve id
+        }
+      }
+
+      // Save permissions
+      const activeCatalogue =
+        editingRole?.apiPermissions?.length
+          ? editingRole.apiPermissions
+          : catalogue;
+
+      if (targetRoleId > 0 && activeCatalogue.length) {
+        const checked = new Set(values.permissionIds.map(String));
+        const permissionsPayload = activeCatalogue.map((p) => ({
+          permissionId: p.permissionId,
+          isVisible: checked.has(String(p.permissionId)),
+        }));
+
+        await request('POST', endpoints.roles.setPermissions, {
+          projectId: projectId || null,
+          roleId: targetRoleId,
+          permissions: permissionsPayload,
+          userId,
+        });
+      }
+
+      message.success(
+        modalMode === 'create' ? 'Role created' : 'Role updated',
+      );
+      setModalOpen(false);
+      await loadUsers();
+    } catch (e) {
+      message.error(errorText(e));
+      throw e;
+    }
+  }
+
+  /* Table columns */
+  const columns: GridColumn<UiRole>[] = useMemo(
+    () => [
+      {
+        key: 'name',
+        title: 'Role',
+        width: '2.1fr',
+        render: (v, row) => (
+          <div>
+            <div style={{ fontWeight: 600, color: '#0f172a' }}>{String(v)}</div>
+            {row.sampleUsername && (
+              <div className="table-subtitle">{row.sampleUsername}</div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: 'scope',
+        title: 'Scope',
+        width: '1.25fr',
+        render: (v) => (
+          <span className="role-scope-tag">
+            {SCOPE_LABELS[v as ScopeCode] ?? String(v)}
+          </span>
+        ),
+      },
+      {
+        key: 'permissions',
+        title: 'Rights',
+        width: '1.35fr',
+        render: (v) => (
+          <span style={{ color: '#334155' }}>
+            {(v as string[]).length} permissions
+          </span>
+        ),
+      },
+      {
+        key: 'isBuiltIn',
+        title: 'Type',
+        width: '1fr',
+        render: (v) => (
+          <span style={{ color: '#334155' }}>
+            {v ? 'Built-in' : 'Custom'}
+          </span>
+        ),
+      },
+      {
+        key: 'id',
+        title: '',
+        width: '0.85fr',
+        render: (_v, row) => (
+          <button
+            type="button"
+            className={`role-edit-link${row.locked ? ' disabled' : ''}`}
+            disabled={row.locked}
+            onClick={() => openEdit(row)}
+          >
+            Edit rights
+          </button>
+        ),
+      },
+    ],
+    [],
+  );
+
+  return (
+    <div className="roles-page">
+      <div className="roles-header">
+        <PageHeader
+          title="Roles and rights"
+          subtitle="Maintain reusable role definitions, project permissions and team-level responsibilities."
+        />
+        <Space>
+          <Button
+            icon={<ReloadOutlined />}
+            loading={loadingUsers || loadingPerms || records.loading}
+            onClick={() => {
+              void loadUsers();
+              void records.reload();
+            }}
+          >
+            Refresh
+          </Button>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            className="roles-new-btn"
+            onClick={openCreate}
+          >
+            New role
+          </Button>
+        </Space>
+      </div>
+
+      <Panel>
+        {records.error && (
+          <div style={{ color: '#dc2626', marginBottom: 12, fontSize: 13 }}>
+            {records.error}
+          </div>
+        )}
+
+        <GridTable<UiRole>
+          columns={columns}
+          rows={uiRoles}
+          rowKey="id"
+          loading={records.loading || loadingPerms}
+          pageSize={100}
+          minWidth={900}
+          width="100%"
+          emptyText="No roles returned from API"
+        />
+
+        <div className="roles-footer-note">
+          Platform Admin retains full access. Built-in role permissions are
+          editable; system role names and scopes are protected. Existing
+          administrator-only operations still require the administrator role.
+        </div>
+      </Panel>
+
+      <RoleModal
+        open={modalOpen}
+        mode={modalMode}
+        role={editingRole}
+        allRoles={uiRoles}
+        baseCatalogue={catalogue}
+        onCancel={() => setModalOpen(false)}
+        onSubmit={handleSubmit}
+      />
+    </div>
+  );
+}
+
+/* ---------------- Modal (same file) ---------------- */
+
+interface RoleModalProps {
+  open: boolean;
+  mode: 'create' | 'edit';
+  role?: UiRole | null;
+  allRoles: UiRole[];
+  baseCatalogue: BackendPermission[];
+  onCancel: () => void;
+  onSubmit: (values: {
+    name: string;
+    description?: string;
+    scope: ScopeCode;
+    permissionIds: string[];
+  }) => Promise<void>;
+}
+
+function RoleModal({
+  open,
+  mode,
+  role,
+  allRoles,
+  baseCatalogue,
+  onCancel,
+  onSubmit,
+}: RoleModalProps) {
+  const [form] = Form.useForm();
+  const [saving, setSaving] = useState(false);
+  const [copyFromRoleId, setCopyFromRoleId] = useState<string | undefined>();
+  const [activeCatalogue, setActiveCatalogue] =
+    useState<BackendPermission[]>(baseCatalogue);
+  const isEdit = mode === 'edit';
+
+  useEffect(() => {
+    if (!open) return;
+    setCopyFromRoleId(undefined);
+
+    const cat =
+      role?.apiPermissions?.length ? role.apiPermissions : baseCatalogue;
+    setActiveCatalogue(cat);
+
+    if (isEdit && role) {
+      form.setFieldsValue({
+        name: role.name,
+        description: role.description ?? '',
+        scope: role.scope,
+        permissionIds: role.permissions,
+      });
+    } else {
+      form.resetFields();
+      const firstChecked =
+        cat.find((p) => p.isVisible)?.permissionId ?? cat[0]?.permissionId;
+      form.setFieldsValue({
+        scope: 'project',
+        permissionIds: firstChecked ? [String(firstChecked)] : [],
+      });
+    }
+  }, [open, isEdit, role, form, baseCatalogue]);
+
+  function handleCopyPermissions(selectedRoleId: string | undefined) {
+    setCopyFromRoleId(selectedRoleId);
+    if (!selectedRoleId) return;
+
+    const target = allRoles.find(
+      (r) => String(r.id) === String(selectedRoleId),
+    );
+    if (!target) return;
+
+    if (target.apiPermissions?.length) {
+      setActiveCatalogue(target.apiPermissions);
+    }
+    form.setFieldsValue({ permissionIds: [...target.permissions] });
+  }
+
+  async function handleOk() {
+    try {
+      const values = await form.validateFields();
+      setSaving(true);
+      await onSubmit({
+        name: values.name,
+        description: values.description,
+        scope: values.scope,
+        permissionIds: (values.permissionIds ?? []).map(String),
+      });
+    } catch {
+      // handled
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const permissionGroups = useMemo(
+    () => buildPermissionGroups(activeCatalogue),
+    [activeCatalogue],
+  );
+
+  return (
+    <Modal
+      open={open}
+      className="role-modal"
+      title={isEdit && role ? `Edit role · ${role.name}` : 'Create role'}
+      width={940}
+      centered
+      onCancel={onCancel}
+      onOk={() => void handleOk()}
+      okText="OK"
+      cancelText="Cancel"
+      confirmLoading={saving}
+      okButtonProps={{ className: 'role-modal-ok' }}
+      destroyOnClose
+      styles={{
+        content: {
+          background: '#f3f4f6',
+          borderRadius: 10,
+          padding: '20px 24px 16px',
+        },
+        header: {
+          background: 'transparent',
+          marginBottom: 14,
+          padding: 0,
+        },
+        footer: {
+          marginTop: 18,
+          paddingTop: 0,
+          borderTop: 'none',
+        },
+        body: { paddingTop: 4 },
+      }}
+    >
+      <Form form={form} layout="vertical" requiredMark>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1.15fr 0.85fr 1fr',
+            gap: 16,
+          }}
+        >
+          <Form.Item
+            name="name"
+            label="Role name"
+            rules={[{ required: true, message: 'Role name is required' }]}
+            style={{ marginBottom: 12 }}
+          >
+            <Input
+              placeholder="e.g. Quality Reviewer"
+              style={{
+                height: 40,
+                borderRadius: 6,
+                background: '#f3f4f6',
+                borderColor: '#d1d5db',
+              }}
+            />
+          </Form.Item>
+
+          <Form.Item
+            name="scope"
+            label="Assignment scope"
+            style={{ marginBottom: 12 }}
+          >
+            <Select
+              disabled={isEdit}
+              style={{ width: '100%', height: 40 }}
+              options={[
+                { label: 'Platform', value: 'platform' },
+                { label: 'Project-wide', value: 'project' },
+                { label: 'Team / unit', value: 'team' },
+              ]}
+            />
+          </Form.Item>
+
+          <Form.Item label="Copy permissions from" style={{ marginBottom: 12 }}>
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="Select role to auto-map"
+              value={copyFromRoleId}
+              onChange={handleCopyPermissions}
+              style={{ width: '100%', height: 40 }}
+              options={allRoles.map((r) => ({
+                label: `${r.name} (${r.permissions.length} permissions)`,
+                value: String(r.id),
+              }))}
+            />
+          </Form.Item>
+        </div>
+
+        <Form.Item
+          name="description"
+          label="Description"
+          style={{ marginBottom: 14 }}
+        >
+          <Input.TextArea
+            rows={3}
+            style={{
+              borderRadius: 6,
+              background: '#f3f4f6',
+              borderColor: '#d1d5db',
+              minHeight: 84,
+            }}
+          />
+        </Form.Item>
+
+        <div
+          style={{
+            fontSize: 14,
+            fontWeight: 500,
+            color: '#374151',
+            margin: '4px 0 12px',
+          }}
+        >
+          Permissions
+        </div>
+
+        {permissionGroups.length === 0 ? (
+          <div
+            style={{
+              padding: 20,
+              textAlign: 'center',
+              background: '#ffffff',
+              border: '1px dashed #d1d5db',
+              borderRadius: 6,
+              color: '#64748b',
+              fontSize: 13,
+            }}
+          >
+            No permissions returned by API for this role.
+          </div>
+        ) : (
+          <Form.Item name="permissionIds" style={{ marginBottom: 0 }}>
+            <Checkbox.Group style={{ width: '100%' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: 18,
+                }}
+              >
+                {permissionGroups.map((group) => (
+                  <div
+                    key={group.key}
+                    style={{
+                      background: '#ffffff',
+                      border: '1px solid #e5e7eb',
+                      borderRadius: 6,
+                      padding: '14px 18px 16px',
+                      minHeight: 176,
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        letterSpacing: '0.04em',
+                        color: '#374151',
+                        marginBottom: 12,
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      {group.title}
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                      }}
+                    >
+                      {group.permissions.map((perm) => (
+                        <Checkbox key={perm.code} value={perm.code}>
+                          <span style={{ fontSize: 13.5, color: '#374151' }}>
+                            {perm.label}
+                          </span>
+                        </Checkbox>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Checkbox.Group>
+          </Form.Item>
+        )}
+      </Form>
+    </Modal>
+  );
+}
