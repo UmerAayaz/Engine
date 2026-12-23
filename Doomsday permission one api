@@ -229,7 +229,7 @@ export default function RolesPage({
     setModalOpen(true);
   }
 
-  /* SINGLE POST API: role-save (role + permissions ek hi body me) */
+  /* SINGLE POST API: role-save (role + permissions) */
   async function handleSubmit(values: {
     name: string;
     description?: string;
@@ -260,13 +260,12 @@ export default function RolesPage({
     }));
 
     try {
-      // ✅ Single API call for create / edit / permissions
       await request<any>('POST', endpoints.roles.save, {
         id:
           modalMode === 'edit' && editingRole
             ? Number(editingRole.roleId)
             : null,
-        projectId: Number(values.projectId), // required, always number
+        projectId: Number(values.projectId),
         code,
         name,
         permissions: permissionsPayload,
@@ -476,46 +475,69 @@ function RoleModal({
   const [copyFromKey, setCopyFromKey] = useState<string | undefined>();
   const isEdit = mode === 'edit';
 
+  /* Watch Project field so permissions-get hits as soon as project selected */
+  const watchedProjectId = Form.useWatch('projectId', form);
+
+  /* Always sends RoleId + ProjectId */
   async function fetchRolePermissions(
     targetRoleId: number,
-    targetProjectId?: number | null,
+    targetProjectId: number,
   ): Promise<PermissionDto[]> {
-    const query: Record<string, any> = {
-      RoleId: Number(targetRoleId),
-    };
-    if (targetProjectId != null && targetProjectId !== 0) {
-      query.ProjectId = Number(targetProjectId);
-    }
-
     const raw = await request<ApiEnvelope<PermissionDto[]>>(
       'GET',
       endpoints.roles.permissionsGet,
-      query,
+      {
+        RoleId: Number(targetRoleId),
+        ProjectId: Number(targetProjectId),
+      },
     );
     return extractArray<PermissionDto>(raw);
   }
 
+  /* Initial modal setup */
   useEffect(() => {
     if (!open) return;
-    let cancelled = false;
     setCopyFromKey(undefined);
     setPermError('');
     setCatalogue([]);
 
-    async function init() {
-      if (isEdit && role) {
-        form.setFieldsValue({
-          name: role.roleName,
-          description: '',
-          projectId: role.projectId ?? projectId,
-          permissionIds: [],
-        });
+    if (isEdit && role) {
+      form.setFieldsValue({
+        name: role.roleName,
+        description: '',
+        projectId: role.projectId ?? projectId,
+        permissionIds: [],
+      });
+    } else {
+      form.resetFields();
+      form.setFieldsValue({
+        name: '',
+        description: '',
+        projectId: projectId,
+        permissionIds: [],
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, isEdit, role?.roleId, projectId]);
 
-        setLoadingPerms(true);
-        try {
+  /* Whenever projectId is available -> hit permissions-get */
+  useEffect(() => {
+    if (!open) return;
+    if (!watchedProjectId) {
+      setCatalogue([]);
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadPerms() {
+      setLoadingPerms(true);
+      setPermError('');
+      try {
+        if (isEdit && role) {
           const perms = await fetchRolePermissions(
             Number(role.roleId),
-            role.projectId ?? projectId,
+            Number(watchedProjectId),
           );
           if (cancelled) return;
           setCatalogue(perms);
@@ -528,49 +550,42 @@ function RoleModal({
             role.roleId,
             perms.filter((p) => p.isVisible).length,
           );
-        } catch (e) {
-          if (!cancelled) setPermError(errorText(e));
-        } finally {
-          if (!cancelled) setLoadingPerms(false);
-        }
-      } else {
-        form.resetFields();
-        form.setFieldsValue({
-          name: '',
-          description: '',
-          projectId: projectId,
-          permissionIds: [],
-        });
-
-        const refRole = allRoles[0];
-        if (refRole) {
-          setLoadingPerms(true);
-          try {
+        } else {
+          // Create mode: reference catalogue from first role
+          const refRole = allRoles[0];
+          if (refRole) {
             const perms = await fetchRolePermissions(
               Number(refRole.roleId),
-              projectId ?? refRole.projectId,
+              Number(watchedProjectId),
             );
             if (cancelled) return;
             setCatalogue(perms.map((p) => ({ ...p, isVisible: false })));
-          } catch (e) {
-            if (!cancelled) setPermError(errorText(e));
-          } finally {
-            if (!cancelled) setLoadingPerms(false);
           }
         }
+      } catch (e) {
+        if (!cancelled) setPermError(errorText(e));
+      } finally {
+        if (!cancelled) setLoadingPerms(false);
       }
     }
 
-    void init();
+    void loadPerms();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, isEdit, role?.roleId, role?.projectId, projectId]);
+  }, [open, isEdit, role?.roleId, watchedProjectId]);
 
+  /* Copy permissions from role */
   async function handleCopyPermissions(selectedKey: string | undefined) {
     setCopyFromKey(selectedKey);
     if (!selectedKey) return;
+
+    const selectedProj = Number(form.getFieldValue('projectId'));
+    if (!selectedProj) {
+      setPermError('Select project first');
+      return;
+    }
 
     const target = allRoles.find(
       (r) => `${r.roleId}-${r.projectId ?? 0}` === selectedKey,
@@ -580,10 +595,9 @@ function RoleModal({
     setLoadingPerms(true);
     setPermError('');
     try {
-      const selectedProj = form.getFieldValue('projectId');
       const perms = await fetchRolePermissions(
         Number(target.roleId),
-        selectedProj ?? target.projectId ?? projectId,
+        selectedProj,
       );
       setCatalogue(perms);
       form.setFieldsValue({
@@ -679,7 +693,7 @@ function RoleModal({
             />
           </Form.Item>
 
-          {/* ✅ Project is now REQUIRED (no clear, no null) */}
+          {/* Project — required, no clear */}
           <Form.Item
             name="projectId"
             label="Project"
@@ -742,7 +756,7 @@ function RoleModal({
           />
         </Form.Item>
 
-        <div
+          <div
           style={{
             fontSize: 14,
             fontWeight: 500,
@@ -783,7 +797,7 @@ function RoleModal({
               fontSize: 13,
             }}
           >
-            No permissions returned from permissions-get API.
+            Select a project to load permissions.
           </div>
         ) : (
           <Form.Item name="permissionIds" style={{ marginBottom: 0 }}>
@@ -844,3 +858,4 @@ function RoleModal({
     </Modal>
   );
 }
+          
